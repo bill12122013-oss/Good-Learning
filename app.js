@@ -1,0 +1,1124 @@
+(() => {
+  "use strict";
+
+  const LOCAL_DATA_KEY = "hoctot.local.v1";
+  const LEGACY_USERS_KEY = "hoctot.users.v1";
+  const POMODORO_MINUTES = 25;
+  const POMODORO_SECONDS = POMODORO_MINUTES * 60;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const THREE_DAYS_MS = 3 * DAY_MS;
+  const subjectGroups = [
+    { title: "Môn tự nhiên", subjects: ["Toán", "Vật lý", "Hóa học", "Sinh học", "Khoa học"] },
+    { title: "Ngôn ngữ và xã hội", subjects: ["Ngữ văn", "Tiếng Anh", "Lịch sử", "Địa lý", "GDCD"] },
+    { title: "Công nghệ và môn khác", subjects: ["Tin học", "Công nghệ", "Khác"] }
+  ];
+  const subjectNames = subjectGroups.flatMap(group => group.subjects);
+  const chartColors = ["#7664dc", "#42a47c", "#e7a176", "#66a2c6", "#d1788b", "#a38bd6", "#d0b24f", "#5eaaa5"];
+  const subjects = {
+    "Tiếng Anh": "subject-english",
+    "Toán": "subject-math",
+    "Ngữ văn": "subject-literature",
+    "Khoa học": "subject-science",
+    "Vật lý": "subject-science",
+    "Hóa học": "subject-science",
+    "Sinh học": "subject-science",
+    "Lịch sử": "subject-literature",
+    "Địa lý": "subject-science",
+    "Công nghệ": "subject-science",
+    "GDCD": "subject-literature"
+  };
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const appView = $("#appView");
+  let currentUser = null;
+  let currentFilter = "all";
+  let taskSearch = "";
+  let calendarDate = new Date();
+  let focusTimerRemaining = POMODORO_SECONDS;
+  let focusTimerDeadline = 0;
+  let focusTimerInterval = null;
+  let loginTrackingInterval = null;
+  let loginTrackingStartedAt = 0;
+
+  function createEmptyLocalUser() {
+    return {
+      id: "local-user",
+      email: "",
+      name: "Bạn học",
+      avatar: "",
+      createdAt: localDateString(new Date()),
+      pro: true,
+      tasks: [],
+      focusSessions: [],
+      dailyLoginMs: {},
+      notifications: false
+    };
+  }
+
+  function normalizeLocalTask(task, idPrefix, index) {
+    if (!task || typeof task !== "object" || Array.isArray(task)) return null;
+    const parsedCreatedAt = task.created_at ? Date.parse(task.created_at) : NaN;
+    const parsedDoneAt = task.completed_at ? Date.parse(task.completed_at) : NaN;
+    return {
+      id: idPrefix === "local" && typeof task.id === "string" && task.id
+        ? task.id
+        : `${idPrefix}-${String(task.id || index)}`,
+      title: typeof task.title === "string" ? task.title : "",
+      subject: typeof task.subject === "string" ? task.subject : "Khác",
+      dueDate: typeof task.dueDate === "string" ? task.dueDate : (task.due_date || ""),
+      note: typeof task.note === "string" ? task.note : "",
+      done: task.done === true || task.is_done === true,
+      doneAt: Number.isFinite(task.doneAt) ? task.doneAt : Number.isFinite(parsedDoneAt) ? parsedDoneAt : null,
+      createdAt: Number.isFinite(task.createdAt) ? task.createdAt : Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now()
+    };
+  }
+
+  function newLocalId() {
+    return window.crypto && typeof window.crypto.randomUUID === "function"
+      ? window.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
+
+  function normalizeLocalUser(user) {
+    const normalized = createEmptyLocalUser();
+    normalized.name = typeof user.name === "string" && user.name.trim() ? user.name.trim() : normalized.name;
+    normalized.avatar = typeof user.avatar === "string" ? user.avatar : "";
+    normalized.createdAt = typeof user.createdAt === "string" ? user.createdAt : normalized.createdAt;
+    normalized.tasks = Array.isArray(user.tasks)
+      ? user.tasks.map((task, index) => normalizeLocalTask(task, "local", index)).filter(Boolean)
+      : [];
+    normalized.focusSessions = Array.isArray(user.focusSessions)
+      ? user.focusSessions.filter(session => session && Number.isFinite(session.minutes) && Number.isFinite(session.completedAt))
+        .map(session => ({ minutes: session.minutes, completedAt: session.completedAt }))
+      : [];
+    normalized.dailyLoginMs = user.dailyLoginMs && typeof user.dailyLoginMs === "object" && !Array.isArray(user.dailyLoginMs)
+      ? Object.fromEntries(Object.entries(user.dailyLoginMs).filter(([, duration]) => Number.isFinite(duration) && duration >= 0))
+      : {};
+    normalized.notifications = Boolean(user.notifications && "Notification" in window && Notification.permission === "granted");
+    return normalized;
+  }
+
+  function saveLocalData(user = currentUser) {
+    if (!user) return false;
+    try {
+      localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify({
+        name: user.name,
+        avatar: user.avatar,
+        createdAt: user.createdAt,
+        tasks: user.tasks,
+        focusSessions: user.focusSessions,
+        dailyLoginMs: user.dailyLoginMs,
+        notifications: user.notifications
+      }));
+      return true;
+    } catch (error) {
+      console.error("Không thể lưu dữ liệu học tập:", error);
+      showToast("Không thể lưu dữ liệu trên thiết bị này. Kiểm tra dung lượng trình duyệt nhé.", "error");
+      return false;
+    }
+  }
+
+  function removeLegacyCredentials() {
+    let activeEmail = "";
+    try {
+      activeEmail = (sessionStorage.getItem("hoctot.session.v1") || "").trim().toLowerCase();
+    } catch (error) {
+      console.warn("Không thể đọc phiên demo cũ:", error);
+    }
+    try {
+      const legacyUsers = JSON.parse(localStorage.getItem(LEGACY_USERS_KEY) || "null");
+      if (legacyUsers && typeof legacyUsers === "object" && !Array.isArray(legacyUsers)) {
+        Object.values(legacyUsers).forEach(user => {
+          if (user && typeof user === "object") delete user.password;
+        });
+        localStorage.setItem(LEGACY_USERS_KEY, JSON.stringify(legacyUsers));
+      }
+    } catch (error) {
+      console.error("Không thể dọn thông tin đăng nhập demo cũ:", error);
+    }
+    try {
+      sessionStorage.removeItem("hoctot.session.v1");
+    } catch (error) {
+      console.warn("Không thể xóa phiên demo cũ:", error);
+    }
+    return activeEmail;
+  }
+
+  function readLocalUser() {
+    const activeEmail = removeLegacyCredentials();
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_DATA_KEY) || "null");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) return normalizeLocalUser(saved);
+    } catch (error) {
+      console.error("Không thể đọc dữ liệu học tập đã lưu:", error);
+    }
+
+    const localUser = createEmptyLocalUser();
+    try {
+      const legacyUsers = JSON.parse(localStorage.getItem(LEGACY_USERS_KEY) || "null");
+      if (legacyUsers && typeof legacyUsers === "object" && !Array.isArray(legacyUsers)) {
+        const accounts = Object.entries(legacyUsers)
+          .filter(([, user]) => user && typeof user === "object" && !Array.isArray(user))
+          .map(([key, user]) => ({ key, user }));
+        const selectedAccount = accounts.find(({ key, user }) =>
+          key.toLowerCase() === activeEmail || (typeof user.email === "string" && user.email.toLowerCase() === activeEmail)
+        );
+        const accountsToImport = selectedAccount ? [selectedAccount.user] : accounts.length === 1 ? [accounts[0].user] : [];
+        if (accountsToImport.length) {
+          const account = accountsToImport[0];
+          localUser.name = typeof account.name === "string" && account.name.trim()
+            ? account.name.trim()
+            : "Bạn học";
+          localUser.avatar = typeof account.avatar === "string" ? account.avatar : "";
+          if (typeof account.createdAt === "string") {
+            localUser.createdAt = account.createdAt;
+          }
+          localUser.tasks = (Array.isArray(account.tasks) ? account.tasks : [])
+            .map((task, index) => normalizeLocalTask(task, "legacy", index))
+            .filter(Boolean);
+          localUser.focusSessions = Array.isArray(account.focusSessions)
+            ? account.focusSessions.filter(session => session && Number.isFinite(session.minutes) && Number.isFinite(session.completedAt))
+              .map(session => ({ minutes: session.minutes, completedAt: session.completedAt }))
+            : [];
+          localUser.dailyLoginMs = account.dailyLoginMs && typeof account.dailyLoginMs === "object" && !Array.isArray(account.dailyLoginMs)
+            ? Object.fromEntries(Object.entries(account.dailyLoginMs).filter(([, duration]) => Number.isFinite(duration) && duration >= 0))
+            : {};
+        } else if (accounts.length > 1) {
+          showToast("Có nhiều hồ sơ demo cũ trên thiết bị. Để tránh trộn dữ liệu, chưa nhập bài tập cũ.", "error");
+        }
+      }
+    } catch (error) {
+      console.error("Không thể nhập dữ liệu học tập cũ:", error);
+    }
+    saveLocalData(localUser);
+    return localUser;
+  }
+
+  function showToast(message, type = "success") {
+    const toast = document.createElement("div");
+    toast.className = `toast ${type}`;
+    toast.textContent = message;
+    $("#toastRegion").append(toast);
+    window.setTimeout(() => toast.remove(), 3400);
+  }
+
+  function formatDate(dateString, options = { day: "numeric", month: "short" }) {
+    if (!dateString) return "";
+    const date = new Date(`${dateString}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return "";
+    return new Intl.DateTimeFormat("vi-VN", options).format(date);
+  }
+
+  function localDateString(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+
+  async function recordLoginTime() {
+    if (!currentUser || !loginTrackingStartedAt) return;
+    const now = Date.now();
+    if (now <= loginTrackingStartedAt) return;
+    let cursor = loginTrackingStartedAt;
+    while (cursor < now) {
+      const start = new Date(cursor);
+      const dayEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1).getTime();
+      const end = Math.min(now, dayEnd);
+      const day = localDateString(start);
+      const duration = end - cursor;
+      currentUser.dailyLoginMs[day] = (currentUser.dailyLoginMs[day] || 0) + duration;
+      cursor = end;
+    }
+    loginTrackingStartedAt = document.hidden ? 0 : now;
+    saveLocalData();
+    renderAnalyticsPage();
+  }
+
+  function stopLoginTracking() {
+    recordLoginTime().catch(error => {
+      console.error("Could not record login duration:", error);
+    });
+    loginTrackingStartedAt = 0;
+  }
+
+  function formatDuration(milliseconds) {
+    const totalMinutes = Math.floor(milliseconds / 60000);
+    if (totalMinutes < 1) return milliseconds > 0 ? `${Math.floor(milliseconds / 1000)} giây` : "0 phút";
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    return hours ? `${hours} giờ${minutes ? ` ${minutes} phút` : ""}` : `${minutes} phút`;
+  }
+
+  function formatTimestamp(timestamp) {
+    return new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(timestamp));
+  }
+
+  function initials(name) {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    return parts.length > 1 ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase() : (parts[0] || "H").slice(0, 2).toUpperCase();
+  }
+
+  function setAvatar(element, user) {
+    if (user.avatar) {
+      element.textContent = "";
+      element.style.backgroundImage = `url("${user.avatar}")`;
+      element.style.backgroundSize = "cover";
+      element.style.backgroundPosition = "center";
+    } else {
+      element.style.backgroundImage = "";
+      element.textContent = initials(user.name);
+    }
+  }
+
+  function renderApp() {
+    if (!currentUser) return;
+    const tasks = currentUser.tasks;
+    const done = tasks.filter(task => task.done).length;
+    const active = tasks.filter(task => !task.done);
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const threeDaysFromToday = new Date(todayDate.getTime() + THREE_DAYS_MS);
+    const todayKey = localDateString(todayDate);
+    const threeDaysKey = localDateString(threeDaysFromToday);
+    const upcoming = active.filter(task => task.dueDate && task.dueDate >= todayKey && task.dueDate <= threeDaysKey).length;
+    const greeting = new Date().getHours() < 12 ? "Chào buổi sáng" : new Date().getHours() < 18 ? "Chào buổi chiều" : "Chào buổi tối";
+
+    $("#welcomeTitle").innerHTML = `${greeting}, ${escapeHtml(currentUser.name.split(/\s+/)[0])} <span>${new Date().getHours() < 18 ? "☀️" : "🌙"}</span>`;
+    $("#todayLabel").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()).toUpperCase();
+    $("#totalStat").textContent = active.length;
+    $("#upcomingStat").textContent = upcoming;
+    $("#doneStat").textContent = done;
+    const focusedMinutes = currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0);
+    $("#focusHoursStat").textContent = focusedMinutes < 60
+      ? `${focusedMinutes} phút`
+      : `${(focusedMinutes / 60).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giờ`;
+    $("#navTaskCount").textContent = active.length;
+    $("#sidebarName").textContent = currentUser.name;
+    $("#sidebarPlan").textContent = "Bản thử nghiệm";
+    $("#profileName").textContent = currentUser.name;
+    $("#profileEmail").textContent = "Dữ liệu lưu trên thiết bị này";
+    $("#infoEmail").textContent = "Chỉ trên thiết bị này";
+    $("#profileDone").textContent = `${done} bài`;
+    $("#profilePlanBadge").textContent = "CÔNG CỤ ĐANG MỞ";
+    $("#profilePlanBadge").classList.add("is-pro");
+    $("#infoPlan").textContent = "Dùng miễn phí trong giai đoạn thử nghiệm";
+    $("#memberSince").textContent = formatDate(currentUser.createdAt, { month: "short", year: "numeric" });
+    const notificationsEnabled = currentUser.notifications && "Notification" in window && Notification.permission === "granted";
+    $("#notificationStatus").textContent = notificationsEnabled ? "Đang bật trên trình duyệt" : "Chưa bật thông báo";
+    $("#notificationButton").classList.toggle("enabled", notificationsEnabled);
+    $("#notificationButton").title = notificationsEnabled ? "Tắt thông báo" : "Bật thông báo";
+    $("#notificationButton").setAttribute("aria-label", notificationsEnabled ? "Tắt thông báo" : "Bật thông báo");
+    $("#notificationDot").hidden = Boolean(notificationsEnabled);
+    setAvatar($("#sidebarAvatar"), currentUser);
+    setAvatar($("#topAvatar"), currentUser);
+    setAvatar($("#profileAvatar"), currentUser);
+    renderStreak();
+    updateFilterCounts();
+    renderTasks($("#taskList"), true);
+    renderTasks($("#fullTaskList"), false);
+    renderCalendar();
+    renderSubjectProgress();
+    renderSubjectCatalog();
+    renderScheduledLessons();
+    renderWeeklyAnalytics();
+    renderRecentActivity();
+    renderAnalyticsPage();
+    renderProTools();
+    scheduleDueNotifications();
+  }
+
+  function renderStreak() {
+    const studyDays = new Set();
+    currentUser.tasks.forEach(task => {
+      if (task.doneAt) studyDays.add(localDateString(new Date(task.doneAt)));
+    });
+    currentUser.focusSessions.forEach(session => studyDays.add(localDateString(new Date(session.completedAt))));
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayKey = localDateString(today);
+    const hasStudiedToday = studyDays.has(todayKey);
+    let anchor = new Date(today);
+    if (!hasStudiedToday) anchor.setDate(anchor.getDate() - 1);
+    let streak = 0;
+    while (studyDays.has(localDateString(anchor))) {
+      streak += 1;
+      anchor.setDate(anchor.getDate() - 1);
+    }
+    $("#streakCount").textContent = `🔥 ${streak} ngày`;
+    $("#streakNudge").hidden = hasStudiedToday;
+    $("#streakNudge").textContent = streak
+      ? "Học chút để giữ chuỗi hôm nay."
+      : "Bắt đầu chuỗi hôm nay nhé.";
+  }
+
+  function celebrateCompletion() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    canvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1000";
+    document.body.append(canvas);
+    context.scale(ratio, ratio);
+    const colors = ["#7664dc", "#42a47c", "#e7a176", "#66a2c6", "#d1788b", "#f0ca70"];
+    const pieces = Array.from({ length: 90 }, () => ({
+      x: Math.random() * width,
+      y: -Math.random() * height * 0.4,
+      speed: 2 + Math.random() * 4,
+      drift: (Math.random() - 0.5) * 2.4,
+      size: 4 + Math.random() * 5,
+      angle: Math.random() * Math.PI,
+      spin: (Math.random() - 0.5) * 0.18,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+    const startedAt = performance.now();
+    const draw = now => {
+      const progress = (now - startedAt) / 1800;
+      context.clearRect(0, 0, width, height);
+      pieces.forEach(piece => {
+        piece.x += piece.drift;
+        piece.y += piece.speed;
+        piece.angle += piece.spin;
+        context.save();
+        context.translate(piece.x, piece.y);
+        context.rotate(piece.angle);
+        context.globalAlpha = Math.max(0, 1 - progress);
+        context.fillStyle = piece.color;
+        context.fillRect(-piece.size / 2, -piece.size / 2, piece.size, piece.size * 0.65);
+        context.restore();
+      });
+      if (progress < 1) window.requestAnimationFrame(draw);
+      else canvas.remove();
+    };
+    window.requestAnimationFrame(draw);
+  }
+
+  function renderProTools() {
+    const isPro = currentUser.pro;
+    $("#proAccessBadge").textContent = "MỞ MIỄN PHÍ · BẢN THỬ NGHIỆM";
+    $("#focusStartButton").disabled = !isPro;
+    $("#focusResetButton").disabled = !isPro;
+
+    const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const weeklyTasks = currentUser.tasks.filter(task => task.doneAt && task.doneAt >= weekStart).length;
+    const weeklyMinutes = currentUser.focusSessions
+      .filter(session => session.completedAt >= weekStart)
+      .reduce((total, session) => total + session.minutes, 0);
+    $("#weeklyTasksDone").textContent = weeklyTasks;
+    $("#weeklyFocusTime").textContent = weeklyMinutes < 60
+      ? `${weeklyMinutes} phút`
+      : `${Math.floor(weeklyMinutes / 60)} giờ ${weeklyMinutes % 60 ? `${weeklyMinutes % 60} phút` : ""}`.trim();
+    $("#weeklyReportMessage").textContent = weeklyTasks || weeklyMinutes
+      ? "Bạn đã duy trì nhịp học trong 7 ngày vừa qua. Tiếp tục nhé!"
+      : "Hoàn thành bài tập và phiên Pomodoro để xem thống kê tuần.";
+    const today = localDateString(new Date());
+    const completedToday = currentUser.tasks.filter(task => task.doneAt && localDateString(new Date(task.doneAt)) === today).length;
+    const dailyGoal = 3;
+    $("#dailyGoalCount").textContent = `${completedToday} / ${dailyGoal} bài`;
+    $("#dailyGoalProgress").style.width = `${Math.min(100, Math.round(completedToday / dailyGoal * 100))}%`;
+    $("#dailyGoalProgress").parentElement.setAttribute("aria-valuenow", String(Math.min(dailyGoal, completedToday)));
+    $("#dailyGoalMessage").textContent = completedToday >= dailyGoal
+      ? "Bạn đã hoàn thành mục tiêu hôm nay. Quá tuyệt!"
+      : `Còn ${dailyGoal - completedToday} bài nữa để đạt mục tiêu hôm nay.`;
+    const lastSevenDays = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+      const key = localDateString(date);
+      return {
+        key,
+        label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date),
+        count: currentUser.tasks.filter(task => task.doneAt && localDateString(new Date(task.doneAt)) === key).length
+      };
+    });
+    const maxDaily = Math.max(1, ...lastSevenDays.map(day => day.count));
+    $("#weeklyChart").innerHTML = lastSevenDays.map(day => {
+      const height = day.count ? Math.max(12, Math.round(day.count / maxDaily * 100)) : 3;
+      return `<div class="weekly-chart-day" title="${escapeHtml(day.label)}: ${day.count} bài"><span class="weekly-chart-bar" style="height:${height}%"></span><small>${escapeHtml(day.label)}</small></div>`;
+    }).join("");
+    renderFocusTimer();
+  }
+
+  function renderSubjectProgress() {
+    const totals = new Map();
+    currentUser.tasks.forEach(task => {
+      const subject = task.subject || "Khác";
+      const record = totals.get(subject) || { total: 0, done: 0 };
+      record.total += 1;
+      if (task.done) record.done += 1;
+      totals.set(subject, record);
+    });
+    const entries = Array.from(totals.entries()).sort((a, b) => b[1].total - a[1].total).slice(0, 5);
+    if (!entries.length) {
+      $("#subjectProgressList").innerHTML = `<div class="dashboard-empty"><span>📚</span><strong>Chưa có tiến độ môn học</strong><small>Thêm bài tập và chọn môn để theo dõi tại đây.</small></div>`;
+      return;
+    }
+    $("#subjectProgressList").innerHTML = entries.map(([subject, progress]) => {
+      const percentage = Math.round(progress.done / progress.total * 100);
+      return `<div class="subject-progress-row"><span class="subject-progress-icon">${escapeHtml(subject.slice(0, 1))}</span><strong>${escapeHtml(subject)}</strong><div class="subject-progress-track"><span style="width:${percentage}%"></span></div><span class="subject-progress-percent">${percentage}%</span><small>${progress.done}/${progress.total} bài</small></div>`;
+    }).join("");
+  }
+
+  function renderSubjectCatalog() {
+    const taskCounts = new Map();
+    currentUser.tasks.forEach(task => {
+      const subject = subjectNames.includes(task.subject) ? task.subject : "Khác";
+      const count = taskCounts.get(subject) || { total: 0, done: 0 };
+      count.total += 1;
+      if (task.done) count.done += 1;
+      taskCounts.set(subject, count);
+    });
+    $("#subjectGroups").innerHTML = subjectGroups.map(group => `
+      <section class="subject-group">
+        <div class="subject-group-heading"><h2>${escapeHtml(group.title)}</h2><span>${group.subjects.length} môn</span></div>
+        <div class="subject-cards">${group.subjects.map(subject => {
+          const count = taskCounts.get(subject) || { total: 0, done: 0 };
+          return `<article class="panel subject-card"><span class="subject-card-icon">${escapeHtml(subject.slice(0, 1))}</span><div class="subject-card-copy"><h3>${escapeHtml(subject)}</h3><p>${count.total} bài · ${count.done} đã xong</p></div><button class="button button-soft" type="button" data-subject-add="${escapeHtml(subject)}">＋ Thêm bài</button></article>`;
+        }).join("")}</div>
+      </section>
+    `).join("");
+  }
+
+  function renderScheduledLessons() {
+    const scheduled = currentUser.tasks
+      .filter(task => task.dueDate)
+      .slice()
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    $("#scheduledLessonsList").innerHTML = scheduled.map(task => `
+      <article class="scheduled-lesson ${task.done ? "is-done" : ""}">
+        <div class="schedule-date"><strong>${escapeHtml(formatDate(task.dueDate, { day: "numeric" }))}</strong><span>${escapeHtml(formatDate(task.dueDate, { month: "short", year: "numeric" }))}</span></div>
+        <div class="schedule-copy"><strong>${escapeHtml(task.title)}</strong><span>${escapeHtml(task.subject || "Khác")} · ${task.done ? "Đã hoàn thành" : "Đang thực hiện"}</span></div>
+        <button class="text-button" type="button" data-schedule-edit="${escapeHtml(task.id)}">Chỉnh sửa <span>→</span></button>
+      </article>
+    `).join("");
+    $("#emptySchedule").hidden = scheduled.length > 0;
+  }
+
+  function renderWeeklyAnalytics() {
+    const days = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+      const key = localDateString(date);
+      return {
+        key,
+        label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date),
+        count: currentUser.tasks.filter(task => task.doneAt && localDateString(new Date(task.doneAt)) === key).length
+      };
+    });
+    const completed = days.reduce((total, day) => total + day.count, 0);
+    $("#analyticsDoneCount").textContent = `${completed} bài`;
+    const maxCount = Math.max(1, ...days.map(day => day.count));
+    const x = index => 40 + index * 75;
+    const y = count => 130 - count / maxCount * 90;
+    const points = days.map((day, index) => `${x(index)},${y(day.count)}`).join(" ");
+    const grid = [40, 70, 100, 130].map(level => `<line x1="34" y1="${level}" x2="500" y2="${level}" class="chart-grid-line"></line>`).join("");
+    const markers = days.map((day, index) => `<circle cx="${x(index)}" cy="${y(day.count)}" r="4" class="chart-marker"><title>${escapeHtml(day.label)}: ${day.count} bài</title></circle><text x="${x(index)}" y="157" text-anchor="middle" class="chart-day-label">${escapeHtml(day.label)}</text>`).join("");
+    $("#weeklyAnalytics").innerHTML = `<svg viewBox="0 0 520 170" role="img" aria-label="Biểu đồ bài tập hoàn thành trong 7 ngày">${grid}<polyline points="${points}" class="chart-line"></polyline>${markers}</svg>`;
+  }
+
+  function renderAnalyticsPage() {
+    const completedBySubject = new Map();
+    const completedTasks = currentUser.tasks.filter(task => task.done);
+    completedTasks.forEach(task => {
+      const subject = subjectNames.includes(task.subject) ? task.subject : "Khác";
+      completedBySubject.set(subject, (completedBySubject.get(subject) || 0) + 1);
+    });
+    const subjectStats = subjectNames
+      .map(subject => ({ label: subject, value: completedBySubject.get(subject) || 0 }))
+      .filter(subject => subject.value > 0)
+      .sort((a, b) => b.value - a.value);
+    const total = subjectStats.reduce((sum, subject) => sum + subject.value, 0);
+    const today = localDateString(new Date());
+    $("#analyticsCompletedTotal").textContent = completedTasks.length;
+    $("#todayLoginDuration").textContent = formatDuration(currentUser.dailyLoginMs[today] || 0);
+    $("#mostCompletedSubject").textContent = subjectStats.length
+      ? `${subjectStats[0].label} · ${subjectStats[0].value} bài`
+      : "Chưa có dữ liệu";
+
+    if (total) {
+      let start = 0;
+      const segments = subjectStats.map((subject, index) => {
+        const end = start + subject.value / total * 100;
+        const segment = `${chartColors[index % chartColors.length]} ${start}% ${end}%`;
+        start = end;
+        return segment;
+      });
+      $("#subjectPieChart").style.background = `conic-gradient(${segments.join(", ")})`;
+      $("#subjectPieChart").setAttribute("aria-label", `Biểu đồ quạt: ${subjectStats.map(subject => `${subject.label} ${Math.round(subject.value / total * 100)}%`).join(", ")}`);
+      $("#subjectPieLegend").innerHTML = subjectStats.map((subject, index) => `
+        <div class="pie-legend-row"><span style="background:${chartColors[index % chartColors.length]}"></span><strong>${escapeHtml(subject.label)}</strong><small>${subject.value} bài · ${Math.round(subject.value / total * 100)}%</small></div>
+      `).join("");
+    } else {
+      $("#subjectPieChart").style.background = "#efedf5";
+      $("#subjectPieChart").setAttribute("aria-label", "Chưa có bài tập hoàn thành để thống kê");
+      $("#subjectPieLegend").innerHTML = `<div class="analytics-chart-empty">Hoàn thành bài tập để xem tỷ lệ theo môn.</div>`;
+    }
+
+    renderLineChart(
+      $("#subjectCompletionChart"),
+      subjectStats,
+      "Số bài hoàn thành theo môn",
+      value => `${value} bài`,
+      "Chưa có bài tập hoàn thành."
+    );
+    const dailyLogin = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - (6 - index));
+      const key = localDateString(date);
+      return {
+        label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date),
+        value: Math.round((currentUser.dailyLoginMs[key] || 0) / 60000),
+        fullDate: formatDate(key, { day: "numeric", month: "short" })
+      };
+    });
+    renderLineChart(
+      $("#dailyLoginChart"),
+      dailyLogin,
+      "Thời gian đăng nhập mỗi ngày trong 7 ngày gần nhất",
+      value => formatDuration(value * 60000),
+      null
+    );
+  }
+
+  function renderLineChart(container, entries, title, formatValue, emptyMessage) {
+    if (!entries.length && emptyMessage) {
+      container.innerHTML = `<div class="analytics-chart-empty">${escapeHtml(emptyMessage)}</div>`;
+      return;
+    }
+    const width = 600;
+    const height = 220;
+    const left = 34;
+    const right = 18;
+    const maxValue = Math.max(1, ...entries.map(entry => entry.value));
+    const x = index => entries.length < 2
+      ? (width - left - right) / 2 + left
+      : left + index * (width - left - right) / (entries.length - 1);
+    const y = value => 158 - value / maxValue * 112;
+    const points = entries.map((entry, index) => `${x(index)},${y(entry.value)}`).join(" ");
+    const grid = [46, 83, 120, 158]
+      .map(level => `<line x1="${left}" y1="${level}" x2="${width - right}" y2="${level}" class="chart-grid-line"></line>`)
+      .join("");
+    const markers = entries.map((entry, index) => {
+      const tooltip = `${entry.label}${entry.fullDate ? ` · ${entry.fullDate}` : ""}: ${formatValue(entry.value)}`;
+      return `<circle cx="${x(index)}" cy="${y(entry.value)}" r="4" class="chart-marker"><title>${escapeHtml(tooltip)}</title></circle><text x="${x(index)}" y="188" text-anchor="middle" class="chart-day-label">${escapeHtml(entry.label)}</text>`;
+    }).join("");
+    container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}">${grid}<polyline points="${points}" class="chart-line"></polyline>${markers}</svg>`;
+  }
+
+  function renderRecentActivity() {
+    const activities = [];
+    currentUser.tasks.forEach(task => {
+      if (task.createdAt) activities.push({ at: task.createdAt, icon: "＋", type: "created", text: `Đã thêm bài tập “${task.title}”` });
+      if (task.doneAt) activities.push({ at: task.doneAt, icon: "✓", type: "done", text: `Đã hoàn thành “${task.title}”` });
+    });
+    currentUser.focusSessions.forEach(session => activities.push({ at: session.completedAt, icon: "◷", type: "focus", text: `Hoàn thành phiên tập trung ${session.minutes} phút` }));
+    activities.sort((a, b) => b.at - a.at);
+    const recent = activities.slice(0, 5);
+    $("#activityList").innerHTML = recent.length
+      ? recent.map(activity => `<div class="activity-row"><span class="activity-icon activity-${activity.type}">${activity.icon}</span><span class="activity-text">${escapeHtml(activity.text)}</span><time>${escapeHtml(formatTimestamp(activity.at))}</time></div>`).join("")
+      : `<div class="dashboard-empty compact-empty"><span>✦</span><strong>Hành trình của bạn bắt đầu từ đây</strong><small>Hoạt động sẽ xuất hiện khi bạn thêm hoặc hoàn thành bài tập.</small></div>`;
+  }
+
+  function renderFocusTimer() {
+    const remaining = focusTimerDeadline
+      ? Math.max(0, Math.ceil((focusTimerDeadline - Date.now()) / 1000))
+      : focusTimerRemaining;
+    $("#focusTimerDisplay").textContent = `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`;
+    $("#focusStartButton").textContent = focusTimerDeadline ? "Tạm dừng" : "Bắt đầu phiên";
+    $("#focusTimerMessage").textContent = focusTimerDeadline
+      ? "Bạn đang tập trung. Cứ bình tĩnh làm từng bước."
+      : "Một phiên tập trung ngắn, không xao nhãng.";
+  }
+
+  function startFocusTimer() {
+    if (!currentUser || !currentUser.pro) return;
+    if (focusTimerDeadline) {
+      focusTimerRemaining = Math.max(0, Math.ceil((focusTimerDeadline - Date.now()) / 1000));
+      focusTimerDeadline = 0;
+      window.clearInterval(focusTimerInterval);
+      focusTimerInterval = null;
+      renderFocusTimer();
+      return;
+    }
+    if (focusTimerRemaining <= 0) focusTimerRemaining = POMODORO_SECONDS;
+    focusTimerDeadline = Date.now() + focusTimerRemaining * 1000;
+    focusTimerInterval = window.setInterval(() => {
+      if (Date.now() < focusTimerDeadline) {
+        renderFocusTimer();
+        return;
+      }
+      window.clearInterval(focusTimerInterval);
+      focusTimerInterval = null;
+      focusTimerDeadline = 0;
+      focusTimerRemaining = POMODORO_SECONDS;
+      recordFocusSession().catch(error => {
+        console.error("Could not save focus session:", error);
+        showToast("Không thể lưu phiên tập trung. Thử lại sau nhé.", "error");
+      });
+    }, 1000);
+    renderFocusTimer();
+  }
+
+  async function recordFocusSession() {
+    currentUser.focusSessions.unshift({
+      minutes: POMODORO_MINUTES,
+      completedAt: Date.now()
+    });
+    if (!saveLocalData()) {
+      currentUser.focusSessions.shift();
+      return;
+    }
+    renderApp();
+    showToast(`Hoàn thành ${POMODORO_MINUTES} phút tập trung!`);
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+  }
+
+  function updateFilterCounts() {
+    const tasks = currentUser ? currentUser.tasks : [];
+    const counts = {
+      all: tasks.length,
+      active: tasks.filter(task => !task.done).length,
+      done: tasks.filter(task => task.done).length
+    };
+    [["allFilterCount", "all"], ["activeFilterCount", "active"], ["doneFilterCount", "done"],
+      ["allFilterCount2", "all"], ["activeFilterCount2", "active"], ["doneFilterCount2", "done"]]
+      .forEach(([id, key]) => { const element = $(`#${id}`); if (element) element.textContent = counts[key]; });
+  }
+
+  function taskRow(task) {
+    const row = document.createElement("article");
+    row.className = `task-row${task.done ? " is-done" : ""}`;
+    const due = task.dueDate ? new Date(`${task.dueDate}T00:00:00`) : null;
+    const today = new Date(`${localDateString(new Date())}T00:00:00`);
+    let dueClass = "";
+    let dueText = "";
+    if (due) {
+      const diff = Math.round((due - today) / 86400000);
+      if (!task.done && diff < 0) { dueClass = "overdue"; dueText = `Quá hạn · ${formatDate(task.dueDate)}`; }
+      else if (!task.done && diff === 0) { dueClass = "today"; dueText = "Hạn hôm nay"; }
+      else dueText = `Hạn ${formatDate(task.dueDate)}`;
+    }
+    const subjectClass = subjects[task.subject] || "";
+    row.innerHTML = `<button class="task-check" type="button" aria-label="${task.done ? "Đánh dấu chưa hoàn thành" : "Đánh dấu hoàn thành"}" data-task-action="toggle" data-id="${escapeHtml(task.id)}">${task.done ? "✓" : ""}</button>
+      <div class="task-copy"><strong class="task-name">${escapeHtml(task.title)}</strong><div class="task-meta"><span class="subject-tag ${subjectClass}">${escapeHtml(task.subject || "Khác")}</span>${dueText ? `<span class="task-due ${dueClass}">${escapeHtml(dueText)}</span>` : ""}${task.note ? `<span title="${escapeHtml(task.note)}">· Có ghi chú</span>` : ""}</div></div>
+      <div class="task-actions"><button class="task-action" type="button" title="Chỉnh sửa" aria-label="Chỉnh sửa bài tập" data-task-action="edit" data-id="${escapeHtml(task.id)}">✎</button><button class="task-action delete" type="button" title="Xóa" aria-label="Xóa bài tập" data-task-action="delete" data-id="${escapeHtml(task.id)}">×</button></div>`;
+    return row;
+  }
+
+  function renderTasks(container, limit) {
+    if (!container) return;
+    const query = taskSearch.trim().toLocaleLowerCase("vi");
+    const tasks = currentUser.tasks.filter(task => {
+      const matchesFilter = currentFilter === "all" || (currentFilter === "active" ? !task.done : task.done);
+      const matchesSearch = !query || [task.title, task.subject, task.note].some(value => String(value || "").toLocaleLowerCase("vi").includes(query));
+      return matchesFilter && matchesSearch;
+    });
+    const sorted = tasks.slice().sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      if (!a.dueDate) return b.dueDate ? 1 : a.createdAt - b.createdAt;
+      if (!b.dueDate) return -1;
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+    const shown = limit ? sorted.slice(0, 5) : sorted;
+    container.replaceChildren(...shown.map(taskRow));
+    const empty = limit ? $("#emptyTasks") : $("#emptyFullTasks");
+    if (empty) empty.hidden = shown.length > 0;
+  }
+
+  function setFilter(filter) {
+    currentFilter = filter;
+    $$("[data-filter]").forEach(button => button.classList.toggle("selected", button.dataset.filter === filter));
+    renderTasks($("#taskList"), true);
+    renderTasks($("#fullTaskList"), false);
+  }
+
+  function renderCalendar() {
+    const hasSchedule = currentUser.tasks.some(task => task.dueDate);
+    $("#dashboardCalendarEmpty").hidden = hasSchedule;
+    $("#calendarWeekdays").hidden = !hasSchedule;
+    $("#calendarDays").hidden = !hasSchedule;
+    $("#calendarLegend").hidden = !hasSchedule;
+    $(".calendar-controls").hidden = !hasSchedule;
+    if (!hasSchedule) {
+      $("#monthLabel").textContent = "";
+      $("#calendarDays").replaceChildren();
+      return;
+    }
+    const year = calendarDate.getFullYear();
+    const month = calendarDate.getMonth();
+    $("#monthLabel").textContent = new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric" }).format(calendarDate);
+    const first = new Date(year, month, 1);
+    const mondayOffset = (first.getDay() + 6) % 7;
+    const start = new Date(year, month, 1 - mondayOffset);
+    const dueDates = new Set(currentUser.tasks.filter(task => task.dueDate).map(task => task.dueDate));
+    const days = [];
+    for (let index = 0; index < 42; index++) {
+      const day = new Date(start);
+      day.setDate(start.getDate() + index);
+      const key = localDateString(day);
+      const classes = ["calendar-day"];
+      if (day.getMonth() !== month) classes.push("outside");
+      if (key === localDateString(new Date())) classes.push("today");
+      if (dueDates.has(key)) classes.push("has-due");
+      days.push(`<button type="button" class="${classes.join(" ")}" data-calendar-date="${key}" aria-label="${escapeHtml(formatDate(key, { day: "numeric", month: "long", year: "numeric" }))}${dueDates.has(key) ? ", có bài tập đến hạn" : ""}">${day.getDate()}</button>`);
+    }
+    $("#calendarDays").innerHTML = days.join("");
+  }
+
+  function openModal(id) {
+    const modal = $(`#${id}`);
+    modal.hidden = false;
+    const firstInput = $("input:not([type=hidden]), button:not([data-close-modal])", modal);
+    if (firstInput) firstInput.focus();
+    document.body.classList.add("modal-open");
+  }
+
+  function closeModal(modal) {
+    modal.hidden = true;
+    if (!$(".modal-backdrop:not([hidden])")) document.body.classList.remove("modal-open");
+  }
+
+  function openTask(task = null, subject = "Khác") {
+    $("#taskForm").reset();
+    $("#taskId").value = task ? task.id : "";
+    $("#taskModalTitle").textContent = task ? "Chỉnh sửa bài tập" : "Bài tập mới";
+    $("#saveTaskButton").innerHTML = task ? "Lưu thay đổi <span>→</span>" : "Lưu bài tập <span>→</span>";
+    if (task) {
+      $("#taskTitle").value = task.title;
+      $("#taskSubject").value = task.subject || "Khác";
+      $("#taskDueDate").value = task.dueDate || "";
+      $("#taskNote").value = task.note || "";
+    } else {
+      $("#taskSubject").value = subjectNames.includes(subject) ? subject : "Khác";
+      $("#taskDueDate").min = localDateString(new Date());
+    }
+    openModal("taskModal");
+    $("#taskDueDate").min = localDateString(new Date());
+  }
+
+  async function handleTaskAction(event) {
+    const button = event.target.closest("[data-task-action]");
+    if (!button) return;
+    const task = currentUser.tasks.find(item => item.id === button.dataset.id);
+    if (!task) return;
+    if (button.dataset.taskAction === "toggle") {
+      const completed = !task.done;
+      const dueToday = task.dueDate === localDateString(new Date())
+        ? currentUser.tasks.filter(item => item.dueDate === task.dueDate)
+        : [];
+      const lastDueToday = completed && dueToday.length > 0
+        && dueToday.every(item => item.id === task.id || item.done);
+      const previousDone = task.done;
+      const previousDoneAt = task.doneAt;
+      task.done = completed;
+      task.doneAt = completed ? Date.now() : null;
+      if (!saveLocalData()) {
+        task.done = previousDone;
+        task.doneAt = previousDoneAt;
+        return;
+      }
+      renderApp();
+      showToast(completed ? "Tuyệt vời! Một bài tập đã hoàn thành ✨" : "Đã chuyển bài tập về danh sách cần làm.");
+      if (lastDueToday) celebrateCompletion();
+    } else if (button.dataset.taskAction === "edit") {
+      openTask(task);
+    } else if (button.dataset.taskAction === "delete") {
+      if (!window.confirm(`Bạn có chắc muốn xóa bài tập “${task.title}” không?`)) return;
+      const previousTasks = currentUser.tasks;
+      currentUser.tasks = currentUser.tasks.filter(item => item.id !== task.id);
+      if (!saveLocalData()) {
+        currentUser.tasks = previousTasks;
+        return;
+      }
+      renderApp();
+      showToast("Đã xóa bài tập.");
+    }
+  }
+
+  function navigate(view) {
+    const pages = {
+      dashboard: "#dashboardPage",
+      subjects: "#subjectsPage",
+      assignments: "#assignmentsPage",
+      calendar: "#calendarPage",
+      analytics: "#analyticsPage",
+      profile: "#profilePage"
+    };
+    Object.entries(pages).forEach(([name, selector]) => { $(selector).hidden = name !== view; });
+    $$(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.view === view));
+    const labels = {
+      dashboard: "Tổng quan",
+      subjects: "Môn học",
+      assignments: "Bài tập",
+      calendar: "Lịch học",
+      analytics: "Thống kê",
+      profile: "Hồ sơ cá nhân"
+    };
+    $("#breadcrumbCurrent").textContent = labels[view] || labels.dashboard;
+    $("#sidebar").classList.remove("mobile-open");
+    $("#mobileMenu").setAttribute("aria-expanded", "false");
+    window.scrollTo(0, 0);
+  }
+
+  async function enableNotifications() {
+    if (!("Notification" in window)) {
+      showToast("Trình duyệt này chưa hỗ trợ thông báo.", "error");
+      return;
+    }
+    if (!window.isSecureContext && location.hostname !== "localhost") {
+      showToast("Thông báo cần HTTPS hoặc localhost để hoạt động.", "error");
+      return;
+    }
+    if (currentUser.notifications && Notification.permission === "granted") {
+      currentUser.notifications = false;
+      if (!saveLocalData()) {
+        currentUser.notifications = true;
+        return;
+      }
+      renderApp();
+      showToast("Đã tắt nhắc bài trên thiết bị này.");
+      return;
+    }
+    if (Notification.permission === "denied") {
+      showToast("Bạn đã chặn thông báo. Hãy bật lại trong cài đặt trình duyệt.", "error");
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission === "granted") {
+        currentUser.notifications = true;
+        if (!saveLocalData()) {
+          currentUser.notifications = false;
+          return;
+        }
+        renderApp();
+        showToast("Đã bật nhắc bài khi bạn mở Học Tốt.");
+      } else {
+        showToast("Bạn chưa cấp quyền thông báo.", "error");
+      }
+    } catch (error) {
+      console.error("Không thể bật nhắc bài:", error);
+      showToast("Không thể bật thông báo trên trình duyệt này.", "error");
+    }
+  }
+
+  let lastLocalReminderDate = "";
+
+  function scheduleDueNotifications() {
+    if (!currentUser || !currentUser.notifications || !("Notification" in window) || Notification.permission !== "granted") return;
+    const today = localDateString(new Date());
+    if (lastLocalReminderDate === today) return;
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const latestDueDate = new Date(todayDate.getTime() + THREE_DAYS_MS);
+    const todayKey = localDateString(todayDate);
+    const latestDueKey = localDateString(latestDueDate);
+    const upcoming = currentUser.tasks.filter(task => !task.done && task.dueDate && task.dueDate >= todayKey && task.dueDate <= latestDueKey);
+    if (upcoming.length) {
+      try {
+        lastLocalReminderDate = today;
+        const dueToday = upcoming.filter(task => task.dueDate === todayKey).length;
+        const title = dueToday ? "Học Tốt · Bài tập đến hạn hôm nay" : "Học Tốt · Bài tập sắp đến hạn";
+        const body = upcoming.slice(0, 3).map(task => `${task.title} · ${task.dueDate === todayKey ? "hôm nay" : formatDate(task.dueDate)}`).join("\n");
+        new Notification(title, {
+          body: upcoming.length > 3 ? `${body}\nVà ${upcoming.length - 3} bài khác.` : body,
+          icon: currentUser.avatar || undefined
+        });
+      } catch (error) {
+        console.error("Không thể gửi thông báo bài tập:", error);
+        showToast("Không thể gửi thông báo. Hãy kiểm tra quyền thông báo của trình duyệt.", "error");
+      }
+    }
+  }
+
+  $("#taskForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const title = $("#taskTitle").value.trim();
+    if (!title) { $("#taskTitle").focus(); return; }
+    const id = $("#taskId").value;
+    const previous = id ? currentUser.tasks.find(task => task.id === id) : null;
+    const values = {
+      title,
+      subject: $("#taskSubject").value,
+      dueDate: $("#taskDueDate").value,
+      note: $("#taskNote").value.trim()
+    };
+    const saveButton = $("#saveTaskButton");
+    saveButton.disabled = true;
+    try {
+      const previousTasks = currentUser.tasks;
+      const task = previous
+        ? { ...previous, ...values }
+        : {
+          id: newLocalId(),
+          ...values,
+          done: false,
+          doneAt: null,
+          createdAt: Date.now()
+        };
+      currentUser.tasks = previous
+        ? currentUser.tasks.map(item => item.id === id ? task : item)
+        : [task, ...currentUser.tasks];
+      if (!saveLocalData()) {
+        currentUser.tasks = previousTasks;
+        return;
+      }
+      closeModal($("#taskModal"));
+      renderApp();
+      showToast(previous ? "Đã cập nhật bài tập." : "Đã thêm bài tập vào kế hoạch của bạn.");
+    } catch (error) {
+      console.error("Could not save task:", error);
+      showToast("Không thể lưu bài tập. Thử lại nhé.", "error");
+    } finally {
+      saveButton.disabled = false;
+    }
+  });
+
+  $$(".task-list").forEach(list => list.addEventListener("click", handleTaskAction));
+  $("#notificationButton").addEventListener("click", enableNotifications);
+  $("#mobileMenu").addEventListener("click", () => {
+    const isOpen = $("#sidebar").classList.toggle("mobile-open");
+    $("#mobileMenu").setAttribute("aria-expanded", String(isOpen));
+  });
+  $("#taskSearch").addEventListener("input", event => {
+    taskSearch = event.currentTarget.value;
+    renderTasks($("#taskList"), true);
+    renderTasks($("#fullTaskList"), false);
+  });
+  $("#subjectGroups").addEventListener("click", event => {
+    const button = event.target.closest("[data-subject-add]");
+    if (button) openTask(null, button.dataset.subjectAdd);
+  });
+  $("#scheduledLessonsList").addEventListener("click", event => {
+    const button = event.target.closest("[data-schedule-edit]");
+    if (!button) return;
+    const task = currentUser.tasks.find(item => item.id === button.dataset.scheduleEdit);
+    if (task) openTask(task);
+  });
+
+  $("#avatarInput").addEventListener("change", event => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      showToast("Ảnh cần ở định dạng JPG, PNG, WebP hoặc GIF.", "error");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > 1024 * 1024) { showToast("Ảnh đại diện cần nhỏ hơn 1 MB.", "error"); event.target.value = ""; return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        showToast("Không thể đọc ảnh đại diện.", "error");
+        event.target.value = "";
+        return;
+      }
+      const previousAvatar = currentUser.avatar;
+      currentUser.avatar = reader.result;
+      if (!saveLocalData()) {
+        currentUser.avatar = previousAvatar;
+        event.target.value = "";
+        return;
+      }
+      renderApp();
+      showToast("Ảnh đại diện đã được lưu trên thiết bị.");
+      event.target.value = "";
+    };
+    reader.onerror = () => {
+      showToast("Không thể đọc ảnh đại diện.", "error");
+      event.target.value = "";
+    };
+    reader.readAsDataURL(file);
+  });
+  $("#focusStartButton").addEventListener("click", startFocusTimer);
+  $("#focusResetButton").addEventListener("click", () => {
+    if (focusTimerInterval) window.clearInterval(focusTimerInterval);
+    focusTimerInterval = null;
+    focusTimerDeadline = 0;
+    focusTimerRemaining = POMODORO_SECONDS;
+    renderFocusTimer();
+  });
+
+  $("#prevMonth").addEventListener("click", () => { calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1); renderCalendar(); });
+  $("#nextMonth").addEventListener("click", () => { calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1); renderCalendar(); });
+  $("#calendarDays").addEventListener("click", event => {
+    const button = event.target.closest("[data-calendar-date]");
+    if (!button) return;
+    const date = button.dataset.calendarDate;
+    const tasks = currentUser.tasks.filter(task => task.dueDate === date);
+    $$(".calendar-day", $("#calendarDays")).forEach(day => day.classList.toggle("selected-day", day === button));
+    if (tasks.length) {
+      const names = tasks.slice(0, 3).map(task => task.title).join(", ");
+      showToast(`${formatDate(date, { day: "numeric", month: "long" })}: ${names}${tasks.length > 3 ? ` và ${tasks.length - 3} bài khác` : ""}`);
+    } else {
+      showToast(`Chưa có bài tập đến hạn ngày ${formatDate(date, { day: "numeric", month: "long" })}.`);
+    }
+  });
+  document.body.addEventListener("click", event => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (button) {
+      if (button.matches("[data-open-task]")) {
+        openTask();
+      } else if (button.matches("[data-filter]")) {
+        setFilter(button.dataset.filter);
+      } else if (button.matches(".nav-item")) {
+        navigate(button.dataset.view);
+      } else if (button.id === "seeAllTasks") {
+        navigate("assignments");
+      } else if (button.id === "seeAllSubjects") {
+        navigate("subjects");
+      } else if (button.id === "sidebarProfile" || button.id === "topAvatar") {
+        navigate("profile");
+      } else if (button.id === "profileAvatar") {
+        $("#avatarInput").click();
+      } else if (button.matches("[data-close-modal]")) {
+        const modal = button.closest(".modal-backdrop");
+        if (modal) closeModal(modal);
+      }
+    } else if (event.target.classList.contains("modal-backdrop")) {
+      closeModal(event.target);
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") $$(".modal-backdrop:not([hidden])").forEach(closeModal);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopLoginTracking();
+    } else {
+      loginTrackingStartedAt = currentUser ? Date.now() : 0;
+      scheduleDueNotifications();
+      if (currentUser) renderApp();
+    }
+  });
+  window.addEventListener("pagehide", stopLoginTracking);
+  window.addEventListener("pageshow", () => {
+    if (!document.hidden) {
+      loginTrackingStartedAt = currentUser ? Date.now() : 0;
+      scheduleDueNotifications();
+    }
+  });
+
+  function initializeLocalApp() {
+    currentUser = readLocalUser();
+    appView.hidden = false;
+    loginTrackingStartedAt = document.hidden ? 0 : Date.now();
+    loginTrackingInterval = window.setInterval(() => {
+      recordLoginTime().catch(error => console.error("Không thể lưu thời gian mở ứng dụng:", error));
+    }, 60000);
+    renderApp();
+    scheduleDueNotifications();
+  }
+
+  initializeLocalApp();
+})();

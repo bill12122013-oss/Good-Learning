@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>Học Tốt — Không bỏ lỡ bài tập</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="appView" class="app-view">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="Học Tốt"><span class="brand-mark">h<span>+</span></span><span>học tốt</span></a>
+      <div class="workspace-label">KHÔNG GIAN CỦA BẠN</div>
+      <nav class="side-nav" aria-label="Điều hướng chính">
+        <button class="nav-item active" data-view="dashboard"><span class="nav-icon">⌂</span> Tổng quan</button>
+        <button class="nav-item" data-view="subjects"><span class="nav-icon">▥</span> Môn học</button>
+        <button class="nav-item" data-view="assignments"><span class="nav-icon">▤</span> Bài tập <span class="nav-count" id="navTaskCount">0</span></button>
+        <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span> Lịch học</button>
+        <button class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
+        <button class="nav-item" data-view="profile"><span class="nav-icon">◉</span> Hồ sơ cá nhân</button>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <div class="pro-card">
+        <div class="pro-card-icon">✦</div>
+        <strong>Học đều mỗi ngày</strong>
+        <p>Theo dõi bài tập và tiến bộ của bạn.</p>
+      </div>
+      <button class="sidebar-user" id="sidebarProfile">
+        <span class="avatar avatar-small" id="sidebarAvatar">A</span>
+        <span class="sidebar-user-copy"><strong id="sidebarName">Bạn</strong><small id="sidebarPlan">Gói miễn phí</small></span>
+        <span class="more-dots">···</span>
+      </button>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobileMenu" aria-label="Mở menu" aria-expanded="false">☰</button>
+        <div class="breadcrumb"><span>Không gian học tập</span><span class="crumb-sep">/</span><strong id="breadcrumbCurrent">Tổng quan</strong></div>
+        <label class="search-box" aria-label="Tìm bài tập"><span>⌕</span><input id="taskSearch" type="search" placeholder="Tìm bài tập..."></label>
+        <div class="topbar-actions">
+          <div class="streak-status"><strong id="streakCount">🔥 0 ngày</strong><small id="streakNudge">Bắt đầu chuỗi học tập hôm nay nhé.</small></div>
+          <button class="icon-button notification-button" id="notificationButton" aria-label="Bật thông báo" title="Bật nhắc bài">♧<i id="notificationDot"></i></button>
+          <button class="top-avatar avatar" id="topAvatar" aria-label="Mở hồ sơ">A</button>
+        </div>
+      </header>
+
+      <section class="page-content" id="dashboardPage">
+        <div class="welcome-row">
+          <div><span class="eyebrow date-eyebrow" id="todayLabel"></span><h1 id="welcomeTitle">Chào buổi sáng, bạn <span>☀️</span></h1><p class="welcome-subtitle">Mình cùng xem hôm nay có gì cần hoàn thành nhé.</p></div>
+          <button class="button button-primary add-task-button" data-open-task><span>＋</span> Thêm bài tập</button>
+        </div>
+        <div class="stats-grid">
+          <article class="stat-card stat-card-lilac"><div class="stat-top"><span class="stat-icon">▤</span><span class="stat-trend">Việc đang chờ</span></div><div class="stat-number" id="totalStat">0</div><div class="stat-label">Bài tập đang làm</div><div class="stat-decoration">▤</div></article>
+          <article class="stat-card stat-card-mint"><div class="stat-top"><span class="stat-icon">✓</span><span class="stat-trend">Bạn làm tốt lắm!</span></div><div class="stat-number" id="doneStat">0</div><div class="stat-label">Bài đã hoàn thành</div><div class="stat-decoration">✓</div></article>
+          <article class="stat-card stat-card-peach"><div class="stat-top"><span class="stat-icon">◷</span><span class="stat-trend">Thời gian tập trung</span></div><div class="stat-number" id="focusHoursStat">0 phút</div><div class="stat-label">Đã học cùng Pomodoro</div><div class="stat-decoration">◷</div></article>
+          <article class="stat-card stat-card-blue"><div class="stat-top"><span class="stat-icon">♧</span><span class="stat-trend">Trong 3 ngày tới</span></div><div class="stat-number" id="upcomingStat">0</div><div class="stat-label">Bài tập sắp đến hạn</div><div class="stat-decoration">♧</div></article>
+        </div>
+
+        <div class="dashboard-grid dashboard-grid-top">
+          <section class="panel subject-panel" id="subjectProgressPanel">
+            <div class="panel-heading"><div><h2>Tiến độ theo môn</h2><p>Xem bạn đã đi được bao xa.</p></div><button class="text-button" id="seeAllSubjects">Tất cả môn học <span>→</span></button></div>
+            <div class="subject-progress-list" id="subjectProgressList"></div>
+          </section>
+          <section class="panel analytics-panel" id="analyticsPanel">
+            <div class="panel-heading"><div><h2>Phân tích học tập</h2><p>Tiến độ hoàn thành trong 7 ngày qua.</p></div><span class="chart-period">7 ngày</span></div>
+            <div class="analytics-summary"><strong id="analyticsDoneCount">0 bài</strong><span>đã hoàn thành tuần này</span></div>
+            <div class="line-chart-wrap" id="weeklyAnalytics"></div>
+          </section>
+        </div>
+
+        <div class="dashboard-grid dashboard-grid-middle">
+          <section class="panel tasks-panel today-tasks-panel">
+            <div class="panel-heading"><div><h2>Bài tập sắp tới</h2><p>Cùng hoàn thành từng việc một nhé.</p></div><button class="text-button" id="seeAllTasks">Xem tất cả <span>→</span></button></div>
+            <div class="task-filters" role="tablist" aria-label="Lọc bài tập">
+              <button class="filter-chip selected" data-filter="all">Tất cả <span id="allFilterCount">0</span></button>
+              <button class="filter-chip" data-filter="active">Cần làm <span id="activeFilterCount">0</span></button>
+              <button class="filter-chip" data-filter="done">Đã xong <span id="doneFilterCount">0</span></button>
+            </div>
+            <div class="task-list" id="taskList"></div>
+            <div class="empty-state" id="emptyTasks" hidden><div class="empty-illustration">📖</div><strong>Trang vở vẫn đang chờ bạn</strong><p>Thêm bài tập đầu tiên để bắt đầu kế hoạch học tập nhé.</p><button class="button button-soft" data-open-task>＋ Thêm bài tập</button></div>
+          </section>
+          <section class="panel calendar-panel dashboard-calendar" id="calendarPanel">
+            <div class="panel-heading compact-heading"><div><h2>Lịch học</h2><p id="monthLabel"></p></div><div class="calendar-controls"><button id="prevMonth" aria-label="Tháng trước">‹</button><button id="nextMonth" aria-label="Tháng sau">›</button></div></div>
+            <div class="dashboard-empty compact-empty" id="dashboardCalendarEmpty" hidden><span>▦</span><strong>Chưa có lịch học</strong><small>Thêm bài tập kèm ngày học hoặc hạn nộp để tạo lịch.</small></div>
+            <div class="calendar-weekdays" id="calendarWeekdays"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+            <div class="calendar-days" id="calendarDays"></div>
+            <div class="calendar-legend" id="calendarLegend"><span><i class="legend-dot due-dot"></i> Có lịch</span><span><i class="legend-dot today-dot"></i> Hôm nay</span></div>
+          </section>
+        </div>
+
+        <div class="dashboard-grid dashboard-grid-bottom">
+          <section class="panel activity-panel">
+            <div class="panel-heading"><div><h2>Hoạt động gần đây</h2><p>Một chút tiến bộ mỗi ngày.</p></div></div>
+            <div class="activity-list" id="activityList"></div>
+          </section>
+        </div>
+        <section class="pro-tools-section">
+          <div class="panel-heading pro-tools-heading"><div><span class="eyebrow">CÔNG CỤ HỌC TẬP</span><h2>Học Tốt <span class="pro-title-sparkle">✦</span></h2><p>Tập trung và nhìn lại tiến bộ mỗi tuần.</p></div><span class="pro-access-badge" id="proAccessBadge">MỞ MIỄN PHÍ · BẢN THỬ NGHIỆM</span></div>
+          <div class="pro-tools-grid">
+            <article class="panel pro-tool-card">
+              <div class="pro-tool-icon">◷</div><span class="eyebrow">TẬP TRUNG CÙNG POMODORO</span>
+              <h3 id="focusTimerDisplay">25:00</h3><p id="focusTimerMessage">Một phiên tập trung ngắn, không xao nhãng.</p>
+              <div class="focus-timer-controls"><button class="button button-primary" id="focusStartButton">Bắt đầu phiên</button><button class="button button-ghost" id="focusResetButton" aria-label="Đặt lại đồng hồ">Đặt lại</button></div>
+            </article>
+            <article class="panel pro-tool-card report-card">
+              <div class="pro-tool-icon report-icon">▥</div><span class="eyebrow">BÁO CÁO 7 NGÀY</span><h3>Tiến bộ của bạn</h3>
+              <div class="report-stats"><div><strong id="weeklyTasksDone">0</strong><span>bài hoàn thành</span></div><div><strong id="weeklyFocusTime">0 phút</strong><span>tập trung</span></div></div>
+              <div class="weekly-chart" id="weeklyChart" aria-label="Biểu đồ bài tập hoàn thành trong 7 ngày"></div>
+              <p class="report-caption" id="weeklyReportMessage">Hoàn thành bài tập và phiên Pomodoro để xem thống kê tuần.</p>
+            </article>
+            <article class="panel pro-tool-card goal-card">
+              <div class="pro-tool-icon goal-icon">◎</div><span class="eyebrow">MỤC TIÊU MỖI NGÀY</span><h3 id="dailyGoalCount">0 / 3 bài</h3>
+              <div class="goal-progress"><span id="dailyGoalProgress"></span></div>
+              <p id="dailyGoalMessage">Hoàn thành 3 bài tập mỗi ngày để duy trì nhịp học.</p>
+            </article>
+          </div>
+        </section>
+      </section>
+
+      <section class="page-content secondary-page" id="subjectsPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">PHÂN LOẠI THEO MÔN HỌC</span><h1>Môn học <span>📚</span></h1><p class="welcome-subtitle">Chọn môn để xem tiến độ hoặc thêm bài tập đúng môn.</p></div></div>
+        <div id="subjectGroups" class="subject-groups"></div>
+      </section>
+
+      <section class="page-content secondary-page" id="calendarPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">KẾ HOẠCH HỌC TẬP</span><h1>Lịch học <span>🗓️</span></h1><p class="welcome-subtitle">Chỉ hiển thị những bài học đã được thêm ngày học hoặc hạn nộp.</p></div><button class="button button-primary add-task-button" data-open-task><span>＋</span> Thêm lịch học</button></div>
+        <section class="panel scheduled-lessons-panel">
+          <div class="panel-heading"><div><h2>Lịch đã lên</h2><p>Các bài tập có ngày học hoặc hạn nộp.</p></div></div>
+          <div class="scheduled-lessons-list" id="scheduledLessonsList"></div>
+          <div class="dashboard-empty" id="emptySchedule"><span>▦</span><strong>Chưa có lịch học</strong><small>Thêm bài tập và chọn ngày để lịch học xuất hiện ở đây.</small><button class="button button-soft" data-open-task>＋ Thêm lịch học</button></div>
+        </section>
+      </section>
+
+      <section class="page-content secondary-page" id="analyticsPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">NHÌN LẠI HÀNH TRÌNH HỌC TẬP</span><h1>Thống kê học tập <span>📈</span></h1><p class="welcome-subtitle">Xem môn học nổi bật và thời lượng bạn học mỗi ngày.</p></div></div>
+        <div id="analyticsContent">
+          <div class="analytics-summary-cards">
+            <article class="panel analytics-stat-card"><span>✓</span><div><small>Bài tập đã hoàn thành</small><strong id="analyticsCompletedTotal">0</strong></div></article>
+            <article class="panel analytics-stat-card"><span>◷</span><div><small>Thời gian mở app hôm nay</small><strong id="todayLoginDuration">0 phút</strong></div></article>
+            <article class="panel analytics-stat-card"><span>✦</span><div><small>Môn hoàn thành nhiều nhất</small><strong id="mostCompletedSubject">Chưa có dữ liệu</strong></div></article>
+          </div>
+          <div class="analytics-charts-grid">
+            <section class="panel analytics-chart-panel">
+              <div class="panel-heading"><div><h2>Tỷ lệ bài hoàn thành theo môn</h2><p>Môn nào chiếm nhiều nhất trong số bài đã xong?</p></div></div>
+              <div class="subject-pie-layout"><div class="subject-pie-chart" id="subjectPieChart" role="img" aria-label="Biểu đồ quạt bài hoàn thành theo môn"></div><div class="subject-pie-legend" id="subjectPieLegend"></div></div>
+            </section>
+            <section class="panel analytics-chart-panel">
+              <div class="panel-heading"><div><h2>Số bài hoàn thành theo môn</h2><p>Môn có điểm cao nhất là môn được làm nhiều nhất.</p></div></div>
+              <div class="analytics-line-chart" id="subjectCompletionChart"></div>
+            </section>
+            <section class="panel analytics-chart-panel login-chart-panel">
+              <div class="panel-heading"><div><h2>Thời gian mở app mỗi ngày</h2><p>Thời gian ứng dụng đang mở và hiển thị trong 7 ngày gần nhất.</p></div><span class="chart-period">7 ngày</span></div>
+              <div class="analytics-line-chart" id="dailyLoginChart"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="page-content secondary-page" id="assignmentsPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GỌN GÀNG TỪNG VIỆC MỘT</span><h1>Danh sách bài tập <span>✍️</span></h1><p class="welcome-subtitle">Tất cả những điều bạn đang nỗ lực hoàn thành.</p></div><button class="button button-primary add-task-button" data-open-task><span>＋</span> Thêm bài tập</button></div>
+        <section class="panel full-task-panel"><div class="panel-heading"><div><h2>Tất cả bài tập</h2><p id="assignmentSubtitle">Theo dõi tiến độ học tập của bạn.</p></div></div><div class="task-filters" role="tablist"><button class="filter-chip selected" data-filter="all">Tất cả <span id="allFilterCount2">0</span></button><button class="filter-chip" data-filter="active">Cần làm <span id="activeFilterCount2">0</span></button><button class="filter-chip" data-filter="done">Đã xong <span id="doneFilterCount2">0</span></button></div><div class="task-list" id="fullTaskList"></div><div class="empty-state" id="emptyFullTasks" hidden><div class="empty-illustration">📚</div><strong>Chưa có bài tập nào</strong><p>Tạo danh sách việc cần làm để học chủ động hơn.</p><button class="button button-soft" data-open-task>＋ Thêm bài tập</button></div></section>
+      </section>
+
+      <section class="page-content secondary-page profile-page" id="profilePage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GÓC NHỎ CỦA RIÊNG BẠN</span><h1>Hồ sơ cá nhân <span>🌷</span></h1><p class="welcome-subtitle">Một chút về bạn và hành trình học tập của mình.</p></div></div>
+        <div class="profile-layout">
+          <section class="panel profile-card"><div class="profile-cover"><div class="cover-decoration">✦</div></div><div class="profile-main"><div class="profile-avatar-wrap"><button class="avatar profile-avatar" id="profileAvatar" aria-label="Thay đổi ảnh đại diện">A</button><label class="avatar-edit" for="avatarInput" title="Thay ảnh đại diện">✎</label><input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></div><span class="plan-badge" id="profilePlanBadge">CÔNG CỤ ĐANG MỞ</span><h2 id="profileName">Bạn học</h2><p id="profileEmail">Dữ liệu lưu trên thiết bị này</p><div class="profile-divider"></div><div class="profile-details"><div><span>Tham gia từ</span><strong id="memberSince">—</strong></div><div><span>Bài tập hoàn thành</span><strong id="profileDone">0 bài</strong></div></div></div></section>
+          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ trên thiết bị</h2><p>Không cần tài khoản hay đăng nhập.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Chỉ trên thiết bị này</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Mở miễn phí trong giai đoạn thử nghiệm</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div></section><p class="local-data-note">Bản thử nghiệm lưu bài tập và hồ sơ trong trình duyệt này; dữ liệu không đồng bộ giữa thiết bị. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
+        </div>
+      </section>
+      <footer class="page-footer"><span>Học Tốt <span class="footer-heart">♥</span> Học nhẹ nhàng, tiến xa hơn.</span><span>Dành cho những ước mơ lớn của bạn.</span></footer>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="taskModal" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+      <div class="modal-heading"><div><span class="eyebrow">THÊM VÀO KẾ HOẠCH</span><h2 id="taskModalTitle">Bài tập mới</h2><p>Việc nhỏ hôm nay, thành quả ngày mai.</p></div><button class="modal-close" data-close-modal aria-label="Đóng">×</button></div>
+      <form id="taskForm"><input id="taskId" type="hidden"><label class="field-label" for="taskTitle">Tên bài tập <span>*</span></label><input class="text-input" id="taskTitle" type="text" maxlength="100" placeholder="Ví dụ: Ôn tập chương 3 môn Toán" required><div class="form-two-col"><div><label class="field-label" for="taskSubject">Phân môn</label><select class="text-input" id="taskSubject"><option>Toán</option><option>Ngữ văn</option><option>Tiếng Anh</option><option>Vật lý</option><option>Hóa học</option><option>Sinh học</option><option>Khoa học</option><option>Lịch sử</option><option>Địa lý</option><option>Tin học</option><option>Công nghệ</option><option>GDCD</option><option>Khác</option></select></div><div><label class="field-label" for="taskDueDate">Ngày học / hạn nộp</label><input class="text-input" id="taskDueDate" type="date"></div></div><label class="field-label" for="taskNote">Ghi chú <span class="optional">(không bắt buộc)</span></label><textarea class="text-input textarea" id="taskNote" rows="3" maxlength="300" placeholder="Thêm một chút ghi chú để bạn nhớ nhé..."></textarea><p class="modal-hint">Bạn có thể bật thông báo trên trình duyệt để nhận nhắc nhở.</p><div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>Để sau</button><button class="button button-primary" type="submit" id="saveTaskButton">Lưu bài tập <span>→</span></button></div></form>
+    </section>
+  </div>
+
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+</body>
+</html>
