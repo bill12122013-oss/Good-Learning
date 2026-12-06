@@ -53,7 +53,7 @@
           <button class="button button-primary auth-submit" id="authSubmitButton" type="submit">Đăng nhập</button>
         </form>
         <p class="auth-switch"><span id="authSwitchText">Chưa có tài khoản?</span> <button class="auth-link" id="authModeToggle" type="button">Tạo tài khoản</button></p>
-        <p class="auth-privacy">Đăng nhập được xác thực qua Firebase. Bài tập của bạn vẫn được lưu riêng trên thiết bị này.</p>
+        <p class="auth-privacy">Đăng nhập được xác thực qua Firebase. Khi bật Firestore, bài tập sẽ đồng bộ riêng giữa các thiết bị của bạn.</p>
       </div>
     </section>
   </main>
@@ -89,6 +89,7 @@
         <label class="search-box" aria-label="Tìm bài tập"><span>⌕</span><input id="taskSearch" type="search" placeholder="Tìm bài tập..."></label>
         <div class="topbar-actions">
           <div class="streak-status"><strong id="streakCount">🔥 0 ngày</strong><small id="streakNudge">Bắt đầu chuỗi học tập hôm nay nhé.</small></div>
+          <span class="sync-status" id="syncStatus" data-state="idle" role="status" aria-label="Trạng thái đồng bộ: Đang kết nối">Đang kết nối</span>
           <button class="icon-button notification-button" id="notificationButton" aria-label="Bật thông báo" title="Bật nhắc bài"><span aria-hidden="true">♧</span><span class="notification-label" id="notificationButtonText">Bật thông báo</span><i id="notificationDot"></i></button>
           <button class="button logout-button" id="logoutButton" type="button" aria-label="Đăng xuất"><span aria-hidden="true">↪</span><span class="logout-label">Đăng xuất</span></button>
           <button class="top-avatar avatar" id="topAvatar" aria-label="Mở hồ sơ">A</button>
@@ -107,7 +108,7 @@
             <p>Gom bài tập, lịch học và thời gian tập trung vào một nơi — để bạn luôn biết mình nên làm gì tiếp theo.</p>
             <div class="welcome-benefits" aria-label="Điểm nổi bật">
               <span>✓ Tài khoản được xác thực an toàn</span>
-              <span>✓ Bài tập riêng trên thiết bị này</span>
+              <span>✓ Đồng bộ bài tập giữa các thiết bị</span>
               <span>✓ Có thể xuất bản sao lưu</span>
             </div>
             <div class="new-user-actions">
@@ -242,7 +243,7 @@
         <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GÓC NHỎ CỦA RIÊNG BẠN</span><h1>Hồ sơ cá nhân <span>🌷</span></h1><p class="welcome-subtitle">Một chút về bạn và hành trình học tập của mình.</p></div></div>
         <div class="profile-layout">
           <section class="panel profile-card"><div class="profile-cover"><div class="cover-decoration">✦</div></div><div class="profile-main"><div class="profile-avatar-wrap"><button class="avatar profile-avatar" id="profileAvatar" aria-label="Thay đổi ảnh đại diện">A</button><label class="avatar-edit" for="avatarInput" title="Thay ảnh đại diện">✎</label><input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></div><span class="plan-badge" id="profilePlanBadge">CÔNG CỤ ĐANG MỞ</span><h2 id="profileName">Bạn học</h2><p id="profileEmail">Dữ liệu lưu trên thiết bị này</p><div class="profile-divider"></div><div class="profile-details"><div><span>Tham gia từ</span><strong id="memberSince">—</strong></div><div><span>Bài tập hoàn thành</span><strong id="profileDone">0 bài</strong></div></div></div></section>
-          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ trên thiết bị</h2><p>Tài khoản được xác thực qua Firebase.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Chỉ trên thiết bị này</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất file JSON</button><button class="button button-soft" id="importDataButton" type="button">Nhập file</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Firebase xác thực tài khoản; bài tập và hồ sơ hiện vẫn lưu trong trình duyệt này, chưa đồng bộ sang thiết bị khác. Hãy xuất bản sao lưu định kỳ. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
+          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ cá nhân</h2><p>Dữ liệu được lưu cục bộ và đồng bộ qua Firebase.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Đang kết nối Firestore</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất file JSON</button><button class="button button-soft" id="importDataButton" type="button">Nhập file</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Bài tập, hồ sơ và phiên tập trung được đồng bộ riêng theo tài khoản. Nếu mất kết nối, dữ liệu mới vẫn lưu trên thiết bị và sẽ đồng bộ khi có mạng. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
         </div>
       </section>
       <footer class="page-footer"><span>Học Tốt <span class="footer-heart">♥</span> Học nhẹ nhàng, tiến xa hơn.</span><span>Dành cho những ước mơ lớn của bạn.</span></footer>

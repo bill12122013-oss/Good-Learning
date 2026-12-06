@@ -1,0 +1,30 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/appData/main {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          "schemaVersion",
+          "name",
+          "avatar",
+          "createdAt",
+          "profileUpdatedAt",
+          "tasks",
+          "deletedTasks",
+          "focusSessions"
+        ])
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.name is string
+        && request.resource.data.avatar is string
+        && request.resource.data.createdAt is string
+        && request.resource.data.profileUpdatedAt is number
+        && request.resource.data.tasks is list
+        && request.resource.data.deletedTasks is list
+        && request.resource.data.focusSessions is list;
+      allow delete: if false;
+    }
+  }
+}

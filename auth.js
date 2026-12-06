@@ -9,10 +9,17 @@ import {
   signInWithEmailAndPassword,
   signOut
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  doc,
+  getFirestore,
+  onSnapshot,
+  runTransaction
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import firebaseConfig from "./firebase-config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
+const firestore = getFirestore(firebaseApp);
 const authView = document.querySelector("#authView");
 const appView = document.querySelector("#appView");
 const authFormPanel = document.querySelector("#authFormPanel");
@@ -33,6 +40,139 @@ const logoutButton = document.querySelector("#logoutButton");
 let mode = "sign-in";
 let latestUser = null;
 let appReady = Boolean(window.HocTotApp);
+let cloudUnsubscribe = null;
+let cloudSyncUid = null;
+let cloudSyncGeneration = 0;
+let cloudSyncTimer = null;
+let cloudSyncQueue = Promise.resolve();
+let lastCloudError = "";
+
+function publishSyncStatus(state, message) {
+  window.dispatchEvent(new CustomEvent("hoctot:sync-status", { detail: { state, message } }));
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function cloudErrorMessage(error) {
+  if (error.code === "payload-too-large") {
+    return "Dữ liệu đồng bộ vượt giới hạn an toàn của Firestore. Hãy giảm dung lượng dữ liệu hoặc ảnh đại diện.";
+  }
+  if (error.code === "permission-denied") {
+    return "Firestore từ chối truy cập. Hãy kiểm tra Firestore Rules theo hướng dẫn trong README.";
+  }
+  if (error.code === "failed-precondition" || error.code === "not-found") {
+    return "Firestore Database chưa sẵn sàng. Hãy tạo database và publish Firestore Rules theo hướng dẫn trong README.";
+  }
+  if (error.code === "unavailable" || error.code === "network-request-failed") {
+    return "Không có kết nối tới Firestore. Dữ liệu vẫn được lưu trên thiết bị và sẽ thử đồng bộ lại.";
+  }
+  if (error.code === "resource-exhausted") {
+    return "Dữ liệu đồng bộ vượt giới hạn Firestore. Hãy giảm dung lượng dữ liệu hoặc ảnh đại diện.";
+  }
+  return "Không thể đồng bộ Firestore. Kiểm tra cấu hình và quyền truy cập rồi thử lại.";
+}
+
+function reportCloudError(error, generation) {
+  if (generation !== cloudSyncGeneration) return;
+  console.error("Firestore synchronization failed:", error);
+  const message = cloudErrorMessage(error);
+  publishSyncStatus("error", "Lỗi đồng bộ");
+  const errorKey = `${error.code || "unknown"}:${message}`;
+  if (lastCloudError !== errorKey) {
+    window.dispatchEvent(new CustomEvent("hoctot:toast", {
+      detail: { message, type: "error" }
+    }));
+    lastCloudError = errorKey;
+  }
+}
+
+function stopCloudSync() {
+  cloudSyncGeneration += 1;
+  cloudSyncUid = null;
+  if (cloudUnsubscribe) cloudUnsubscribe();
+  cloudUnsubscribe = null;
+  if (cloudSyncTimer) window.clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = null;
+  publishSyncStatus("idle", "Chưa kết nối");
+}
+
+function queueCloudSync() {
+  const uid = cloudSyncUid;
+  const generation = cloudSyncGeneration;
+  if (!uid) return;
+  cloudSyncQueue = cloudSyncQueue.catch(() => {}).then(async () => {
+    if (generation !== cloudSyncGeneration || uid !== cloudSyncUid) return;
+    if (!navigator.onLine) {
+      publishSyncStatus("offline", "Ngoại tuyến");
+      return;
+    }
+
+    publishSyncStatus("syncing", "Đang đồng bộ");
+    const app = window.HocTotApp;
+    const dataRef = doc(firestore, "users", uid, "appData", "main");
+    const mergedCloudData = await runTransaction(firestore, async transaction => {
+      const snapshot = await transaction.get(dataRef);
+      const localData = app.getCloudData();
+      const merged = app.mergeCloudData(localData, snapshot.exists() ? snapshot.data() : null);
+      const payload = app.toCloudData(merged);
+      const payloadSize = new Blob([JSON.stringify(payload)]).size;
+      if (payloadSize > 900000) {
+        const error = new Error("Firestore payload exceeds the safe document size limit.");
+        error.code = "payload-too-large";
+        throw error;
+      }
+      if (!snapshot.exists() || stableStringify(snapshot.data()) !== stableStringify(payload)) {
+        transaction.set(dataRef, payload);
+      }
+      return payload;
+    });
+
+    if (generation !== cloudSyncGeneration || uid !== cloudSyncUid) return;
+    app.applyCloudData(mergedCloudData);
+    publishSyncStatus("synced", "Đã đồng bộ");
+    lastCloudError = "";
+  }).catch(error => reportCloudError(error, generation));
+}
+
+function scheduleCloudSync() {
+  if (!cloudSyncUid) return;
+  if (cloudSyncTimer) window.clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = window.setTimeout(() => {
+    cloudSyncTimer = null;
+    queueCloudSync();
+  }, 400);
+}
+
+function startCloudSync(uid) {
+  stopCloudSync();
+  cloudSyncUid = uid;
+  const generation = cloudSyncGeneration;
+  const dataRef = doc(firestore, "users", uid, "appData", "main");
+  publishSyncStatus(navigator.onLine ? "syncing" : "offline", navigator.onLine ? "Đang kết nối" : "Ngoại tuyến");
+  cloudUnsubscribe = onSnapshot(dataRef, snapshot => {
+    if (generation !== cloudSyncGeneration) return;
+    if (snapshot.exists()) window.HocTotApp.applyCloudData(snapshot.data());
+    if (!snapshot.metadata.fromCache) {
+      queueCloudSync();
+    } else if (!navigator.onLine) {
+      publishSyncStatus("offline", "Ngoại tuyến");
+    }
+  }, error => reportCloudError(error, generation));
+}
+
+window.addEventListener("hoctot:data-changed", scheduleCloudSync);
+window.addEventListener("online", () => {
+  if (cloudSyncUid) queueCloudSync();
+});
+window.addEventListener("offline", () => {
+  if (cloudSyncUid) publishSyncStatus("offline", "Ngoại tuyến");
+});
 
 function showAuthError(message) {
   authMessage.hidden = true;
@@ -84,10 +224,12 @@ function applyAuthState(user) {
   }
   if (user) {
     window.HocTotApp.start(user);
+    startCloudSync(user.uid);
     authView.hidden = true;
     appView.hidden = false;
     return;
   }
+  stopCloudSync();
   window.HocTotApp.stop();
   appView.hidden = true;
   authView.hidden = false;

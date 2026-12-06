@@ -52,7 +52,9 @@
       name: "Bạn học",
       avatar: "",
       createdAt: localDateString(new Date()),
+      profileUpdatedAt: 0,
       tasks: [],
+      deletedTasks: [],
       focusSessions: [],
       dailyLoginMs: {},
       notifications: false
@@ -73,7 +75,8 @@
       note: typeof task.note === "string" ? task.note : "",
       done: task.done === true || task.is_done === true,
       doneAt: Number.isFinite(task.doneAt) ? task.doneAt : Number.isFinite(parsedDoneAt) ? parsedDoneAt : null,
-      createdAt: Number.isFinite(task.createdAt) ? task.createdAt : Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now()
+      createdAt: Number.isFinite(task.createdAt) ? task.createdAt : Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now(),
+      updatedAt: Number.isFinite(task.updatedAt) ? task.updatedAt : Number.isFinite(task.createdAt) ? task.createdAt : Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : Date.now()
     };
   }
 
@@ -89,12 +92,21 @@
     normalized.email = typeof user.email === "string" ? user.email : "";
     normalized.avatar = typeof user.avatar === "string" ? user.avatar : "";
     normalized.createdAt = typeof user.createdAt === "string" ? user.createdAt : normalized.createdAt;
+    normalized.profileUpdatedAt = Number.isFinite(user.profileUpdatedAt) ? user.profileUpdatedAt : 0;
     normalized.tasks = Array.isArray(user.tasks)
       ? user.tasks.map((task, index) => normalizeLocalTask(task, "local", index)).filter(Boolean)
       : [];
+    normalized.deletedTasks = Array.isArray(user.deletedTasks)
+      ? user.deletedTasks.filter(item => item && typeof item.id === "string" && Number.isFinite(item.deletedAt))
+        .map(item => ({ id: item.id, deletedAt: item.deletedAt }))
+      : [];
     normalized.focusSessions = Array.isArray(user.focusSessions)
       ? user.focusSessions.filter(session => session && Number.isFinite(session.minutes) && Number.isFinite(session.completedAt))
-        .map(session => ({ minutes: session.minutes, completedAt: session.completedAt }))
+        .map(session => ({
+          id: typeof session.id === "string" && session.id ? session.id : `${session.completedAt}-${session.minutes}`,
+          minutes: session.minutes,
+          completedAt: session.completedAt
+        }))
       : [];
     normalized.dailyLoginMs = user.dailyLoginMs && typeof user.dailyLoginMs === "object" && !Array.isArray(user.dailyLoginMs)
       ? Object.fromEntries(Object.entries(user.dailyLoginMs).filter(([, duration]) => Number.isFinite(duration) && duration >= 0))
@@ -103,7 +115,78 @@
     return normalized;
   }
 
-  function saveLocalData(user = currentUser) {
+  function cloudDataFor(user) {
+    if (!user) return null;
+    return {
+      schemaVersion: 1,
+      name: user.name,
+      avatar: user.avatar,
+      createdAt: user.createdAt,
+      profileUpdatedAt: user.profileUpdatedAt,
+      tasks: user.tasks,
+      deletedTasks: user.deletedTasks,
+      focusSessions: user.focusSessions
+    };
+  }
+
+  function mergeCloudData(localData, remoteData) {
+    const local = normalizeLocalUser(localData || createEmptyLocalUser());
+    const remote = normalizeLocalUser(remoteData || createEmptyLocalUser());
+    const deletedById = new Map();
+    [...local.deletedTasks, ...remote.deletedTasks].forEach(deletion => {
+      const current = deletedById.get(deletion.id);
+      if (!current || deletion.deletedAt > current.deletedAt) deletedById.set(deletion.id, deletion);
+    });
+
+    const tasksById = new Map();
+    [...local.tasks, ...remote.tasks].forEach(task => {
+      const current = tasksById.get(task.id);
+      if (!current || task.updatedAt > current.updatedAt
+        || (task.updatedAt === current.updatedAt && JSON.stringify(task) > JSON.stringify(current))) {
+        tasksById.set(task.id, task);
+      }
+    });
+    const tasks = Array.from(tasksById.values())
+      .filter(task => {
+        const deletion = deletedById.get(task.id);
+        return !deletion || deletion.deletedAt < task.updatedAt;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+
+    const sessionsById = new Map();
+    [...local.focusSessions, ...remote.focusSessions].forEach(session => {
+      const current = sessionsById.get(session.id);
+      if (!current || session.completedAt > current.completedAt) sessionsById.set(session.id, session);
+    });
+    const focusSessions = Array.from(sessionsById.values()).sort((a, b) => b.completedAt - a.completedAt);
+    const localProfile = JSON.stringify({ name: local.name, avatar: local.avatar });
+    const remoteProfile = JSON.stringify({ name: remote.name, avatar: remote.avatar });
+    const useRemoteProfile = remote.profileUpdatedAt > local.profileUpdatedAt
+      || (remote.profileUpdatedAt === local.profileUpdatedAt && remoteProfile > localProfile);
+    const dailyLoginMs = { ...local.dailyLoginMs };
+    Object.entries(remote.dailyLoginMs).forEach(([day, duration]) => {
+      dailyLoginMs[day] = Math.max(dailyLoginMs[day] || 0, duration);
+    });
+    const localCreatedAt = Date.parse(local.createdAt);
+    const remoteCreatedAt = Date.parse(remote.createdAt);
+
+    return {
+      ...local,
+      name: useRemoteProfile ? remote.name : local.name,
+      avatar: useRemoteProfile ? remote.avatar : local.avatar,
+      profileUpdatedAt: Math.max(local.profileUpdatedAt, remote.profileUpdatedAt),
+      createdAt: Number.isFinite(localCreatedAt) && Number.isFinite(remoteCreatedAt)
+        ? (localCreatedAt <= remoteCreatedAt ? local.createdAt : remote.createdAt)
+        : local.createdAt,
+      tasks,
+      deletedTasks: Array.from(deletedById.values()),
+      focusSessions,
+      dailyLoginMs,
+      notifications: local.notifications
+    };
+  }
+
+  function saveLocalData(user = currentUser, syncToCloud = true) {
     if (!user) return false;
     try {
       localStorage.setItem(currentLocalDataKey, JSON.stringify({
@@ -111,11 +194,16 @@
         email: user.email,
         avatar: user.avatar,
         createdAt: user.createdAt,
+        profileUpdatedAt: user.profileUpdatedAt,
         tasks: user.tasks,
+        deletedTasks: user.deletedTasks,
         focusSessions: user.focusSessions,
         dailyLoginMs: user.dailyLoginMs,
         notifications: user.notifications
       }));
+      if (syncToCloud) {
+        window.dispatchEvent(new CustomEvent("hoctot:data-changed", { detail: cloudDataFor(user) }));
+      }
       return true;
     } catch (error) {
       console.error("Không thể lưu dữ liệu học tập:", error);
@@ -133,7 +221,9 @@
         name: currentUser.name,
         avatar: currentUser.avatar,
         createdAt: currentUser.createdAt,
+        profileUpdatedAt: currentUser.profileUpdatedAt,
         tasks: currentUser.tasks,
+        deletedTasks: currentUser.deletedTasks,
         focusSessions: currentUser.focusSessions,
         dailyLoginMs: currentUser.dailyLoginMs,
         notifications: currentUser.notifications
@@ -168,6 +258,16 @@
         }
         if (!window.confirm("Nhập bản sao lưu sẽ thay thế dữ liệu hiện tại trên thiết bị này. Bạn muốn tiếp tục không?")) return;
         const importedUser = normalizeLocalUser(backup.data);
+        importedUser.email = currentUser.email;
+        const importedAt = Date.now();
+        importedUser.profileUpdatedAt = importedAt;
+        importedUser.tasks = importedUser.tasks.map(task => ({ ...task, updatedAt: importedAt }));
+        const importedTaskIds = new Set(importedUser.tasks.map(task => task.id));
+        importedUser.deletedTasks = [
+          ...currentUser.deletedTasks,
+          ...currentUser.tasks.filter(task => !importedTaskIds.has(task.id))
+            .map(task => ({ id: task.id, deletedAt: importedAt }))
+        ];
         if (!saveLocalData(importedUser)) return;
         currentUser = importedUser;
         renderApp();
@@ -240,7 +340,7 @@
         const migratedUser = normalizeLocalUser(unassignedData);
         migratedUser.email = localUser.email;
         if (!migratedUser.name || migratedUser.name === "Bạn học") migratedUser.name = localUser.name;
-        if (saveLocalData(migratedUser)) {
+        if (saveLocalData(migratedUser, false)) {
           localStorage.removeItem(LOCAL_DATA_KEY);
           showToast("Dữ liệu trên thiết bị đã được gắn với tài khoản bạn vừa đăng nhập.");
         }
@@ -286,7 +386,7 @@
     } catch (error) {
       console.error("Không thể nhập dữ liệu học tập cũ:", error);
     }
-    saveLocalData(localUser);
+    saveLocalData(localUser, false);
     return localUser;
   }
 
@@ -327,7 +427,7 @@
       cursor = end;
     }
     loginTrackingStartedAt = document.hidden ? 0 : now;
-    saveLocalData();
+    saveLocalData(currentUser, false);
     renderAnalyticsPage();
   }
 
@@ -397,7 +497,7 @@
     $("#sidebarPlan").textContent = "Miễn phí";
     $("#profileName").textContent = currentUser.name;
     $("#profileEmail").textContent = currentUser.email || "Tài khoản Firebase";
-    $("#infoEmail").textContent = "Dữ liệu riêng trên thiết bị này";
+    $("#infoEmail").textContent = "Đồng bộ riêng qua Firebase";
     $("#profileDone").textContent = `${done} bài`;
     $("#profilePlanBadge").textContent = "TẤT CẢ ĐỀU MIỄN PHÍ";
     $("#infoPlan").textContent = "Tất cả công cụ đều miễn phí";
@@ -812,6 +912,7 @@
 
   async function recordFocusSession() {
     currentUser.focusSessions.unshift({
+      id: newLocalId(),
       minutes: POMODORO_MINUTES,
       completedAt: Date.now()
     });
@@ -968,11 +1069,15 @@
         && dueToday.every(item => item.id === task.id || item.done);
       const previousDone = task.done;
       const previousDoneAt = task.doneAt;
+      const previousUpdatedAt = task.updatedAt;
+      const changedAt = Date.now();
       task.done = completed;
-      task.doneAt = completed ? Date.now() : null;
+      task.doneAt = completed ? changedAt : null;
+      task.updatedAt = changedAt;
       if (!saveLocalData()) {
         task.done = previousDone;
         task.doneAt = previousDoneAt;
+        task.updatedAt = previousUpdatedAt;
         return;
       }
       renderApp();
@@ -983,9 +1088,12 @@
     } else if (button.dataset.taskAction === "delete") {
       if (!window.confirm(`Bạn có chắc muốn xóa bài tập “${task.title}” không?`)) return;
       const previousTasks = currentUser.tasks;
+      const previousDeletedTasks = currentUser.deletedTasks;
       currentUser.tasks = currentUser.tasks.filter(item => item.id !== task.id);
+      currentUser.deletedTasks = [...currentUser.deletedTasks, { id: task.id, deletedAt: Date.now() }];
       if (!saveLocalData()) {
         currentUser.tasks = previousTasks;
+        currentUser.deletedTasks = previousDeletedTasks;
         return;
       }
       renderApp();
@@ -1140,6 +1248,7 @@
         return;
       }
       const previousAvatar = currentUser.avatar;
+      const previousProfileUpdatedAt = currentUser.profileUpdatedAt;
       try {
         context.fillStyle = "#fff";
         context.fillRect(0, 0, canvas.width, canvas.height);
@@ -1148,14 +1257,17 @@
         if (!currentUser.avatar.startsWith("data:image/webp")) {
           currentUser.avatar = canvas.toDataURL("image/jpeg", 0.82);
         }
+        currentUser.profileUpdatedAt = Date.now();
       } catch (error) {
         currentUser.avatar = previousAvatar;
+        currentUser.profileUpdatedAt = previousProfileUpdatedAt;
         console.error("Không thể xử lý ảnh đại diện:", error);
         showToast("Không thể xử lý ảnh đại diện.", "error");
         return;
       }
       if (!saveLocalData()) {
         currentUser.avatar = previousAvatar;
+        currentUser.profileUpdatedAt = previousProfileUpdatedAt;
         return;
       }
       renderApp();
@@ -1184,14 +1296,16 @@
     saveButton.disabled = true;
     try {
       const previousTasks = currentUser.tasks;
+      const savedAt = Date.now();
       const task = previous
-        ? { ...previous, ...values }
+        ? { ...previous, ...values, updatedAt: savedAt }
         : {
           id: newLocalId(),
           ...values,
           done: false,
           doneAt: null,
-          createdAt: Date.now()
+          createdAt: savedAt,
+          updatedAt: savedAt
         };
       currentUser.tasks = previous
         ? currentUser.tasks.map(item => item.id === id ? task : item)
@@ -1376,6 +1490,27 @@
     currentLocalDataKey = LOCAL_DATA_KEY;
   }
 
+  function applyCloudData(remoteData) {
+    if (!currentUser) return;
+    const merged = mergeCloudData(currentUser, remoteData);
+    if (JSON.stringify(cloudDataFor(currentUser)) === JSON.stringify(cloudDataFor(merged))) return;
+    currentUser = merged;
+    if (saveLocalData(currentUser, false)) renderApp();
+  }
+
+  window.addEventListener("hoctot:sync-status", event => {
+    const detail = event.detail;
+    if (!detail || typeof detail.message !== "string") return;
+    const status = $("#syncStatus");
+    status.textContent = detail.message;
+    status.dataset.state = detail.state || "idle";
+    status.title = detail.message;
+    status.setAttribute("aria-label", `Trạng thái đồng bộ: ${detail.message}`);
+    $("#infoEmail").textContent = detail.state === "error" || detail.state === "offline"
+      ? "Đang lưu trên thiết bị; chờ đồng bộ"
+      : "Đồng bộ riêng qua Firebase";
+  });
+
   let notificationInterval = null;
   window.addEventListener("hoctot:toast", event => {
     const detail = event.detail;
@@ -1383,6 +1518,13 @@
       showToast(detail.message, detail.type === "error" ? "error" : "success");
     }
   });
-  window.HocTotApp = { start: initializeLocalApp, stop: stopLocalApp };
+  window.HocTotApp = {
+    start: initializeLocalApp,
+    stop: stopLocalApp,
+    getCloudData: () => cloudDataFor(currentUser),
+    mergeCloudData,
+    toCloudData: cloudDataFor,
+    applyCloudData
+  };
   window.dispatchEvent(new Event("hoctot:app-ready"));
 })();
