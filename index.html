@@ -3,8 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f7fb">
+  <meta name="theme-color" content="#f8f6ff">
+  <meta name="application-name" content="Học Tốt">
+  <meta name="description" content="Lập kế hoạch học tập nhẹ nhàng với danh sách bài tập, lịch học, Pomodoro và thống kê tiến độ. Miễn phí, không cần tài khoản.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Học Tốt — Không bỏ lỡ bài tập">
+  <meta property="og:description" content="Lập kế hoạch học tập nhẹ nhàng với danh sách bài tập, lịch học, Pomodoro và thống kê tiến độ. Miễn phí, không cần tài khoản.">
+  <meta property="og:image" content="og-image.svg">
+  <meta property="og:image:alt" content="Học Tốt — Không bỏ lỡ bài tập">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Học Tốt — Không bỏ lỡ bài tập">
+  <meta name="twitter:description" content="Lập kế hoạch học tập nhẹ nhàng với danh sách bài tập, lịch học, Pomodoro và thống kê tiến độ.">
   <title>Học Tốt — Không bỏ lỡ bài tập</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -32,7 +43,7 @@
       </div>
       <button class="sidebar-user" id="sidebarProfile">
         <span class="avatar avatar-small" id="sidebarAvatar">A</span>
-        <span class="sidebar-user-copy"><strong id="sidebarName">Bạn</strong><small id="sidebarPlan">Gói miễn phí</small></span>
+        <span class="sidebar-user-copy"><strong id="sidebarName">Bạn</strong><small id="sidebarPlan">Miễn phí</small></span>
         <span class="more-dots">···</span>
       </button>
     </aside>
@@ -44,7 +55,7 @@
         <label class="search-box" aria-label="Tìm bài tập"><span>⌕</span><input id="taskSearch" type="search" placeholder="Tìm bài tập..."></label>
         <div class="topbar-actions">
           <div class="streak-status"><strong id="streakCount">🔥 0 ngày</strong><small id="streakNudge">Bắt đầu chuỗi học tập hôm nay nhé.</small></div>
-          <button class="icon-button notification-button" id="notificationButton" aria-label="Bật thông báo" title="Bật nhắc bài">♧<i id="notificationDot"></i></button>
+          <button class="icon-button notification-button" id="notificationButton" aria-label="Bật thông báo" title="Bật nhắc bài"><span aria-hidden="true">♧</span><span class="notification-label" id="notificationButtonText">Bật thông báo</span><i id="notificationDot"></i></button>
           <button class="top-avatar avatar" id="topAvatar" aria-label="Mở hồ sơ">A</button>
         </div>
       </header>
@@ -54,10 +65,36 @@
           <div><span class="eyebrow date-eyebrow" id="todayLabel"></span><h1 id="welcomeTitle">Chào buổi sáng, bạn <span>☀️</span></h1><p class="welcome-subtitle">Mình cùng xem hôm nay có gì cần hoàn thành nhé.</p></div>
           <button class="button button-primary add-task-button" data-open-task><span>＋</span> Thêm bài tập</button>
         </div>
+        <section class="new-user-welcome" id="newUserWelcome" aria-labelledby="newUserWelcomeTitle" hidden>
+          <div class="new-user-copy">
+            <span class="eyebrow">BẮT ĐẦU NHẸ NHÀNG</span>
+            <h2 id="newUserWelcomeTitle">Việc học gọn hơn, mỗi ngày tiến một chút.</h2>
+            <p>Gom bài tập, lịch học và thời gian tập trung vào một nơi — để bạn luôn biết mình nên làm gì tiếp theo.</p>
+            <div class="welcome-benefits" aria-label="Điểm nổi bật">
+              <span>✓ Miễn phí, không cần tài khoản</span>
+              <span>✓ Dữ liệu lưu trên thiết bị</span>
+              <span>✓ Có thể xuất bản sao lưu</span>
+            </div>
+            <div class="new-user-actions">
+              <button class="button button-primary" data-open-task><span>＋</span> Lên kế hoạch đầu tiên</button>
+              <button class="button welcome-focus-button" id="startFocusFromWelcome" aria-controls="focusTimerDisplay">Thử tập trung 25 phút <span>→</span></button>
+            </div>
+          </div>
+          <div class="welcome-visual" aria-hidden="true">
+            <div class="welcome-orbit welcome-orbit-one"></div>
+            <div class="welcome-orbit welcome-orbit-two"></div>
+            <div class="welcome-book">h<span>+</span></div>
+            <div class="welcome-note welcome-note-top"><span>✓</span> Từng việc một</div>
+            <div class="welcome-note welcome-note-bottom"><span>◷</span> Tập trung · nghỉ ngơi</div>
+            <span class="welcome-sparkle sparkle-one">✦</span>
+            <span class="welcome-sparkle sparkle-two">✧</span>
+          </div>
+        </section>
         <div class="stats-grid">
           <article class="stat-card stat-card-lilac"><div class="stat-top"><span class="stat-icon">▤</span><span class="stat-trend">Việc đang chờ</span></div><div class="stat-number" id="totalStat">0</div><div class="stat-label">Bài tập đang làm</div><div class="stat-decoration">▤</div></article>
           <article class="stat-card stat-card-mint"><div class="stat-top"><span class="stat-icon">✓</span><span class="stat-trend">Bạn làm tốt lắm!</span></div><div class="stat-number" id="doneStat">0</div><div class="stat-label">Bài đã hoàn thành</div><div class="stat-decoration">✓</div></article>
           <article class="stat-card stat-card-peach"><div class="stat-top"><span class="stat-icon">◷</span><span class="stat-trend">Thời gian tập trung</span></div><div class="stat-number" id="focusHoursStat">0 phút</div><div class="stat-label">Đã học cùng Pomodoro</div><div class="stat-decoration">◷</div></article>
+          <article class="stat-card stat-card-overdue"><div class="stat-top"><span class="stat-icon">!</span><span class="stat-trend">Cần chú ý</span></div><div class="stat-number" id="overdueStat">0</div><div class="stat-label">Bài tập quá hạn</div><div class="stat-decoration">!</div></article>
           <article class="stat-card stat-card-blue"><div class="stat-top"><span class="stat-icon">♧</span><span class="stat-trend">Trong 3 ngày tới</span></div><div class="stat-number" id="upcomingStat">0</div><div class="stat-label">Bài tập sắp đến hạn</div><div class="stat-decoration">♧</div></article>
         </div>
 
@@ -104,7 +141,7 @@
           <div class="pro-tools-grid">
             <article class="panel pro-tool-card">
               <div class="pro-tool-icon">◷</div><span class="eyebrow">TẬP TRUNG CÙNG POMODORO</span>
-              <h3 id="focusTimerDisplay">25:00</h3><p id="focusTimerMessage">Một phiên tập trung ngắn, không xao nhãng.</p>
+              <h3 id="focusTimerDisplay" role="timer" aria-live="off">25:00</h3><p id="focusTimerMessage" aria-live="polite">Một phiên tập trung ngắn, không xao nhãng.</p>
               <div class="focus-timer-controls"><button class="button button-primary" id="focusStartButton">Bắt đầu phiên</button><button class="button button-ghost" id="focusResetButton" aria-label="Đặt lại đồng hồ">Đặt lại</button></div>
             </article>
             <article class="panel pro-tool-card report-card">
@@ -170,7 +207,7 @@
         <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GÓC NHỎ CỦA RIÊNG BẠN</span><h1>Hồ sơ cá nhân <span>🌷</span></h1><p class="welcome-subtitle">Một chút về bạn và hành trình học tập của mình.</p></div></div>
         <div class="profile-layout">
           <section class="panel profile-card"><div class="profile-cover"><div class="cover-decoration">✦</div></div><div class="profile-main"><div class="profile-avatar-wrap"><button class="avatar profile-avatar" id="profileAvatar" aria-label="Thay đổi ảnh đại diện">A</button><label class="avatar-edit" for="avatarInput" title="Thay ảnh đại diện">✎</label><input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></div><span class="plan-badge" id="profilePlanBadge">CÔNG CỤ ĐANG MỞ</span><h2 id="profileName">Bạn học</h2><p id="profileEmail">Dữ liệu lưu trên thiết bị này</p><div class="profile-divider"></div><div class="profile-details"><div><span>Tham gia từ</span><strong id="memberSince">—</strong></div><div><span>Bài tập hoàn thành</span><strong id="profileDone">0 bài</strong></div></div></div></section>
-          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ trên thiết bị</h2><p>Không cần tài khoản hay đăng nhập.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Chỉ trên thiết bị này</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Mở miễn phí trong giai đoạn thử nghiệm</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div></section><p class="local-data-note">Bản thử nghiệm lưu bài tập và hồ sơ trong trình duyệt này; dữ liệu không đồng bộ giữa thiết bị. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
+          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ trên thiết bị</h2><p>Không cần tài khoản hay đăng nhập.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Chỉ trên thiết bị này</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất file JSON</button><button class="button button-soft" id="importDataButton" type="button">Nhập file</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Bài tập và hồ sơ được lưu trong trình duyệt này; dữ liệu không tự đồng bộ giữa thiết bị. Hãy xuất bản sao lưu định kỳ. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
         </div>
       </section>
       <footer class="page-footer"><span>Học Tốt <span class="footer-heart">♥</span> Học nhẹ nhàng, tiến xa hơn.</span><span>Dành cho những ước mơ lớn của bạn.</span></footer>

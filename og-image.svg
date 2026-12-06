@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8f6ff"/>
+      <stop offset="1" stop-color="#f9e9e5"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b79e7"/>
+      <stop offset="1" stop-color="#6957cb"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#background)"/>
+  <circle cx="1010" cy="85" r="220" fill="#ffffff" opacity=".34"/>
+  <rect x="94" y="106" width="70" height="70" rx="21" fill="url(#accent)"/>
+  <path d="M111 123h10v13h17v-13h10v36h-10v-14h-17v14h-10z" fill="#fff"/>
+  <circle cx="151" cy="122" r="5" fill="#f0a789"/>
+  <text x="94" y="261" fill="#25283a" font-family="Arial, sans-serif" font-size="66" font-weight="700">Học Tốt</text>
+  <text x="94" y="322" fill="#514d70" font-family="Arial, sans-serif" font-size="31" font-weight="700">Việc học gọn hơn, mỗi ngày tiến một chút.</text>
+  <text x="94" y="374" fill="#707386" font-family="Arial, sans-serif" font-size="23">Bài tập · Lịch học · Pomodoro · Tiến độ</text>
+  <rect x="94" y="424" width="255" height="42" rx="21" fill="#ffffff" opacity=".82"/>
+  <text x="116" y="451" fill="#6558ae" font-family="Arial, sans-serif" font-size="17" font-weight="700">Miễn phí · Không cần tài khoản</text>
+  <rect x="694" y="121" width="405" height="390" rx="24" fill="#fff" opacity=".94"/>
+  <rect x="724" y="151" width="38" height="38" rx="12" fill="#f1efff"/>
+  <text x="735" y="178" fill="#7664dc" font-family="Arial, sans-serif" font-size="22" font-weight="700">✓</text>
+  <text x="778" y="170" fill="#3a3c4e" font-family="Arial, sans-serif" font-size="21" font-weight="700">Kế hoạch của bạn</text>
+  <text x="724" y="219" fill="#9294a4" font-family="Arial, sans-serif" font-size="15">Từng việc một, không áp lực</text>
+  <rect x="724" y="245" width="345" height="69" rx="13" fill="#f8f6ff"/>
+  <circle cx="752" cy="279" r="11" fill="#fff" stroke="#9586df" stroke-width="2"/>
+  <text x="778" y="276" fill="#4c4e60" font-family="Arial, sans-serif" font-size="17" font-weight="700">Sắp xếp bài tập</text>
+  <text x="778" y="298" fill="#9294a4" font-family="Arial, sans-serif" font-size="13">Theo môn học và hạn nộp</text>
+  <rect x="724" y="328" width="345" height="69" rx="13" fill="#f2faf5"/>
+  <circle cx="752" cy="362" r="11" fill="#fff" stroke="#69b890" stroke-width="2"/>
+  <text x="778" y="359" fill="#4c4e60" font-family="Arial, sans-serif" font-size="17" font-weight="700">Tập trung cùng Pomodoro</text>
+  <text x="778" y="381" fill="#9294a4" font-family="Arial, sans-serif" font-size="13">Nhìn lại tiến bộ mỗi tuần</text>
+  <rect x="724" y="420" width="345" height="60" rx="13" fill="url(#accent)"/>
+  <text x="766" y="458" fill="#fff" font-family="Arial, sans-serif" font-size="18" font-weight="700">Học nhẹ nhàng, tiến xa hơn →</text>
+</svg>

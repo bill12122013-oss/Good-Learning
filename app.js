@@ -7,6 +7,8 @@
   const POMODORO_SECONDS = POMODORO_MINUTES * 60;
   const DAY_MS = 24 * 60 * 60 * 1000;
   const THREE_DAYS_MS = 3 * DAY_MS;
+  const BACKUP_FORMAT = "hoctot-backup";
+  const BACKUP_VERSION = 1;
   const subjectGroups = [
     { title: "Môn tự nhiên", subjects: ["Toán", "Vật lý", "Hóa học", "Sinh học", "Khoa học"] },
     { title: "Ngôn ngữ và xã hội", subjects: ["Ngữ văn", "Tiếng Anh", "Lịch sử", "Địa lý", "GDCD"] },
@@ -37,8 +39,10 @@
   let focusTimerRemaining = POMODORO_SECONDS;
   let focusTimerDeadline = 0;
   let focusTimerInterval = null;
+  let focusAudioContext = null;
   let loginTrackingInterval = null;
   let loginTrackingStartedAt = 0;
+  let modalReturnFocus = null;
 
   function createEmptyLocalUser() {
     return {
@@ -47,7 +51,6 @@
       name: "Bạn học",
       avatar: "",
       createdAt: localDateString(new Date()),
-      pro: true,
       tasks: [],
       focusSessions: [],
       dailyLoginMs: {},
@@ -116,6 +119,69 @@
       showToast("Không thể lưu dữ liệu trên thiết bị này. Kiểm tra dung lượng trình duyệt nhé.", "error");
       return false;
     }
+  }
+
+  function exportLocalData() {
+    const backup = {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: new Date().toISOString(),
+      data: {
+        name: currentUser.name,
+        avatar: currentUser.avatar,
+        createdAt: currentUser.createdAt,
+        tasks: currentUser.tasks,
+        focusSessions: currentUser.focusSessions,
+        dailyLoginMs: currentUser.dailyLoginMs,
+        notifications: currentUser.notifications
+      }
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `hoc-tot-sao-luu-${localDateString(new Date())}.json`;
+    link.style.position = "fixed";
+    link.style.left = "-9999px";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Đã xuất bản sao lưu dữ liệu học tập.");
+  }
+
+  function importLocalData(file) {
+    if (file.size > 10 * 1024 * 1024) {
+      showToast("File sao lưu quá lớn (tối đa 10 MB).", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const backup = JSON.parse(reader.result);
+        if (!backup || backup.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION
+          || !backup.data || typeof backup.data !== "object" || Array.isArray(backup.data)) {
+          throw new Error("Định dạng file sao lưu không hợp lệ.");
+        }
+        if (!window.confirm("Nhập bản sao lưu sẽ thay thế dữ liệu hiện tại trên thiết bị này. Bạn muốn tiếp tục không?")) return;
+        const importedUser = normalizeLocalUser(backup.data);
+        if (!saveLocalData(importedUser)) return;
+        currentUser = importedUser;
+        renderApp();
+        showToast("Đã nhập bản sao lưu thành công.");
+      } catch (error) {
+        console.error("Không thể nhập bản sao lưu:", error);
+        showToast("File sao lưu không hợp lệ hoặc không thể đọc được.", "error");
+      } finally {
+        $("#importDataInput").value = "";
+      }
+    };
+    reader.onerror = () => {
+      console.error("Không thể đọc file sao lưu:", reader.error);
+      showToast("Không thể đọc file sao lưu.", "error");
+      $("#importDataInput").value = "";
+    };
+    reader.readAsText(file);
   }
 
   function removeLegacyCredentials() {
@@ -282,12 +348,15 @@
     const todayKey = localDateString(todayDate);
     const threeDaysKey = localDateString(threeDaysFromToday);
     const upcoming = active.filter(task => task.dueDate && task.dueDate >= todayKey && task.dueDate <= threeDaysKey).length;
+    const overdue = active.filter(task => task.dueDate && task.dueDate < todayKey).length;
     const greeting = new Date().getHours() < 12 ? "Chào buổi sáng" : new Date().getHours() < 18 ? "Chào buổi chiều" : "Chào buổi tối";
 
+    $("#newUserWelcome").hidden = tasks.length > 0;
     $("#welcomeTitle").innerHTML = `${greeting}, ${escapeHtml(currentUser.name.split(/\s+/)[0])} <span>${new Date().getHours() < 18 ? "☀️" : "🌙"}</span>`;
     $("#todayLabel").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()).toUpperCase();
     $("#totalStat").textContent = active.length;
     $("#upcomingStat").textContent = upcoming;
+    $("#overdueStat").textContent = overdue;
     $("#doneStat").textContent = done;
     const focusedMinutes = currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0);
     $("#focusHoursStat").textContent = focusedMinutes < 60
@@ -295,20 +364,21 @@
       : `${(focusedMinutes / 60).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giờ`;
     $("#navTaskCount").textContent = active.length;
     $("#sidebarName").textContent = currentUser.name;
-    $("#sidebarPlan").textContent = "Bản thử nghiệm";
+    $("#sidebarPlan").textContent = "Miễn phí";
     $("#profileName").textContent = currentUser.name;
     $("#profileEmail").textContent = "Dữ liệu lưu trên thiết bị này";
     $("#infoEmail").textContent = "Chỉ trên thiết bị này";
     $("#profileDone").textContent = `${done} bài`;
-    $("#profilePlanBadge").textContent = "CÔNG CỤ ĐANG MỞ";
-    $("#profilePlanBadge").classList.add("is-pro");
-    $("#infoPlan").textContent = "Dùng miễn phí trong giai đoạn thử nghiệm";
+    $("#profilePlanBadge").textContent = "TẤT CẢ ĐỀU MIỄN PHÍ";
+    $("#infoPlan").textContent = "Tất cả công cụ đều miễn phí";
     $("#memberSince").textContent = formatDate(currentUser.createdAt, { month: "short", year: "numeric" });
     const notificationsEnabled = currentUser.notifications && "Notification" in window && Notification.permission === "granted";
     $("#notificationStatus").textContent = notificationsEnabled ? "Đang bật trên trình duyệt" : "Chưa bật thông báo";
     $("#notificationButton").classList.toggle("enabled", notificationsEnabled);
-    $("#notificationButton").title = notificationsEnabled ? "Tắt thông báo" : "Bật thông báo";
-    $("#notificationButton").setAttribute("aria-label", notificationsEnabled ? "Tắt thông báo" : "Bật thông báo");
+    const notificationLabel = notificationsEnabled ? "Tắt thông báo" : "Bật thông báo";
+    $("#notificationButton").title = notificationLabel;
+    $("#notificationButton").setAttribute("aria-label", notificationLabel);
+    $("#notificationButtonText").textContent = notificationLabel;
     $("#notificationDot").hidden = Boolean(notificationsEnabled);
     setAvatar($("#sidebarAvatar"), currentUser);
     setAvatar($("#topAvatar"), currentUser);
@@ -399,10 +469,7 @@
   }
 
   function renderProTools() {
-    const isPro = currentUser.pro;
-    $("#proAccessBadge").textContent = "MỞ MIỄN PHÍ · BẢN THỬ NGHIỆM";
-    $("#focusStartButton").disabled = !isPro;
-    $("#focusResetButton").disabled = !isPro;
+    $("#proAccessBadge").textContent = "TẤT CẢ CÔNG CỤ · MIỄN PHÍ";
 
     const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const weeklyTasks = currentUser.tasks.filter(task => task.doneAt && task.doneAt >= weekStart).length;
@@ -581,7 +648,7 @@
     renderLineChart(
       $("#dailyLoginChart"),
       dailyLogin,
-      "Thời gian đăng nhập mỗi ngày trong 7 ngày gần nhất",
+      "Thời gian mở ứng dụng mỗi ngày trong 7 ngày gần nhất",
       value => formatDuration(value * 60000),
       null
     );
@@ -638,7 +705,7 @@
   }
 
   function startFocusTimer() {
-    if (!currentUser || !currentUser.pro) return;
+    if (!currentUser) return;
     if (focusTimerDeadline) {
       focusTimerRemaining = Math.max(0, Math.ceil((focusTimerDeadline - Date.now()) / 1000));
       focusTimerDeadline = 0;
@@ -648,6 +715,7 @@
       return;
     }
     if (focusTimerRemaining <= 0) focusTimerRemaining = POMODORO_SECONDS;
+    prepareFocusAudio();
     focusTimerDeadline = Date.now() + focusTimerRemaining * 1000;
     focusTimerInterval = window.setInterval(() => {
       if (Date.now() < focusTimerDeadline) {
@@ -658,12 +726,58 @@
       focusTimerInterval = null;
       focusTimerDeadline = 0;
       focusTimerRemaining = POMODORO_SECONDS;
+      announceFocusCompletion();
       recordFocusSession().catch(error => {
         console.error("Could not save focus session:", error);
         showToast("Không thể lưu phiên tập trung. Thử lại sau nhé.", "error");
       });
     }, 1000);
     renderFocusTimer();
+  }
+
+  function prepareFocusAudio() {
+    if (!window.AudioContext) return;
+    try {
+      if (!focusAudioContext || focusAudioContext.state === "closed") {
+        focusAudioContext = new window.AudioContext();
+      }
+      if (focusAudioContext.state === "suspended") {
+        focusAudioContext.resume().catch(error => console.error("Không thể bật âm thanh Pomodoro:", error));
+      }
+    } catch (error) {
+      console.error("Không thể khởi tạo âm thanh Pomodoro:", error);
+    }
+  }
+
+  function announceFocusCompletion() {
+    if ("Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification("Học Tốt · Hoàn thành phiên tập trung", {
+          body: `Bạn đã tập trung ${POMODORO_MINUTES} phút. Nghỉ ngơi một chút nhé!`
+        });
+        return;
+      } catch (error) {
+        console.error("Không thể gửi thông báo Pomodoro:", error);
+      }
+    }
+    if (!focusAudioContext || focusAudioContext.state === "closed") return;
+    try {
+      const oscillator = focusAudioContext.createOscillator();
+      const gain = focusAudioContext.createGain();
+      const now = focusAudioContext.currentTime;
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(880, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      oscillator.connect(gain);
+      gain.connect(focusAudioContext.destination);
+      oscillator.start(now);
+      oscillator.stop(now + 0.56);
+    } catch (error) {
+      console.error("Không thể phát âm báo Pomodoro:", error);
+      showToast("Phiên tập trung đã kết thúc nhưng không thể phát âm báo.", "error");
+    }
   }
 
   async function recordFocusSession() {
@@ -777,6 +891,7 @@
 
   function openModal(id) {
     const modal = $(`#${id}`);
+    modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     modal.hidden = false;
     const firstInput = $("input:not([type=hidden]), button:not([data-close-modal])", modal);
     if (firstInput) firstInput.focus();
@@ -784,8 +899,11 @@
   }
 
   function closeModal(modal) {
+    if (modal.hidden) return;
     modal.hidden = true;
     if (!$(".modal-backdrop:not([hidden])")) document.body.classList.remove("modal-open");
+    if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus();
+    modalReturnFocus = null;
   }
 
   function openTask(task = null, subject = "Khác") {
@@ -865,9 +983,26 @@
       profile: "Hồ sơ cá nhân"
     };
     $("#breadcrumbCurrent").textContent = labels[view] || labels.dashboard;
+    $(".search-box").hidden = view !== "dashboard" && view !== "assignments";
     $("#sidebar").classList.remove("mobile-open");
     $("#mobileMenu").setAttribute("aria-expanded", "false");
     window.scrollTo(0, 0);
+  }
+
+  let lastLocalReminderDate = "";
+
+  function sendBrowserNotification(title, options) {
+    try {
+      const notification = new Notification(title, options);
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+      };
+      return true;
+    } catch (error) {
+      console.error("Không thể gửi thông báo hệ thống:", error);
+      return false;
+    }
   }
 
   async function enableNotifications() {
@@ -901,7 +1036,18 @@
           currentUser.notifications = false;
           return;
         }
+        lastLocalReminderDate = "";
         renderApp();
+        if (lastLocalReminderDate !== localDateString(new Date())
+          && !sendBrowserNotification("Học Tốt · Đã bật thông báo", {
+            body: "Bạn sẽ nhận nhắc bài khi Học Tốt đang mở."
+          })) {
+          currentUser.notifications = false;
+          if (!saveLocalData()) currentUser.notifications = true;
+          renderApp();
+          showToast("Không thể gửi thông báo hệ thống trên trình duyệt này.", "error");
+          return;
+        }
         showToast("Đã bật nhắc bài khi bạn mở Học Tốt.");
       } else {
         showToast("Bạn chưa cấp quyền thông báo.", "error");
@@ -912,8 +1058,6 @@
     }
   }
 
-  let lastLocalReminderDate = "";
-
   function scheduleDueNotifications() {
     if (!currentUser || !currentUser.notifications || !("Notification" in window) || Notification.permission !== "granted") return;
     const today = localDateString(new Date());
@@ -923,22 +1067,75 @@
     const latestDueDate = new Date(todayDate.getTime() + THREE_DAYS_MS);
     const todayKey = localDateString(todayDate);
     const latestDueKey = localDateString(latestDueDate);
-    const upcoming = currentUser.tasks.filter(task => !task.done && task.dueDate && task.dueDate >= todayKey && task.dueDate <= latestDueKey);
-    if (upcoming.length) {
+    const pending = currentUser.tasks.filter(task => !task.done && task.dueDate);
+    const overdue = pending.filter(task => task.dueDate < todayKey);
+    const dueSoon = pending.filter(task => task.dueDate >= todayKey && task.dueDate <= latestDueKey);
+    const reminders = [...overdue, ...dueSoon];
+    if (reminders.length) {
+      lastLocalReminderDate = today;
       try {
-        lastLocalReminderDate = today;
-        const dueToday = upcoming.filter(task => task.dueDate === todayKey).length;
-        const title = dueToday ? "Học Tốt · Bài tập đến hạn hôm nay" : "Học Tốt · Bài tập sắp đến hạn";
-        const body = upcoming.slice(0, 3).map(task => `${task.title} · ${task.dueDate === todayKey ? "hôm nay" : formatDate(task.dueDate)}`).join("\n");
-        new Notification(title, {
-          body: upcoming.length > 3 ? `${body}\nVà ${upcoming.length - 3} bài khác.` : body,
+        const dueToday = dueSoon.filter(task => task.dueDate === todayKey).length;
+        const title = overdue.length
+          ? `Học Tốt · ${overdue.length} bài tập quá hạn`
+          : dueToday ? "Học Tốt · Bài tập đến hạn hôm nay" : "Học Tốt · Bài tập sắp đến hạn";
+        const body = reminders.slice(0, 3).map(task => {
+          const dateLabel = task.dueDate < todayKey ? "quá hạn" : task.dueDate === todayKey ? "hôm nay" : formatDate(task.dueDate);
+          return `${task.title} · ${dateLabel}`;
+        }).join("\n");
+        const sent = sendBrowserNotification(title, {
+          body: reminders.length > 3 ? `${body}\nVà ${reminders.length - 3} bài khác.` : body,
           icon: currentUser.avatar || undefined
         });
+        if (!sent) showToast("Không thể gửi thông báo. Hãy kiểm tra quyền thông báo của trình duyệt.", "error");
       } catch (error) {
         console.error("Không thể gửi thông báo bài tập:", error);
         showToast("Không thể gửi thông báo. Hãy kiểm tra quyền thông báo của trình duyệt.", "error");
       }
     }
+  }
+
+  function processAvatarFile(file) {
+    const image = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDimension = 256;
+      const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) {
+        showToast("Không thể xử lý ảnh đại diện.", "error");
+        return;
+      }
+      const previousAvatar = currentUser.avatar;
+      try {
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        currentUser.avatar = canvas.toDataURL("image/webp", 0.82);
+        if (!currentUser.avatar.startsWith("data:image/webp")) {
+          currentUser.avatar = canvas.toDataURL("image/jpeg", 0.82);
+        }
+      } catch (error) {
+        currentUser.avatar = previousAvatar;
+        console.error("Không thể xử lý ảnh đại diện:", error);
+        showToast("Không thể xử lý ảnh đại diện.", "error");
+        return;
+      }
+      if (!saveLocalData()) {
+        currentUser.avatar = previousAvatar;
+        return;
+      }
+      renderApp();
+      showToast("Ảnh đại diện đã được thu nhỏ và lưu trên thiết bị.");
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      showToast("Không thể đọc ảnh đại diện.", "error");
+    };
+    image.src = objectUrl;
   }
 
   $("#taskForm").addEventListener("submit", async event => {
@@ -986,6 +1183,12 @@
 
   $$(".task-list").forEach(list => list.addEventListener("click", handleTaskAction));
   $("#notificationButton").addEventListener("click", enableNotifications);
+  $("#exportDataButton").addEventListener("click", exportLocalData);
+  $("#importDataButton").addEventListener("click", () => $("#importDataInput").click());
+  $("#importDataInput").addEventListener("change", event => {
+    const file = event.currentTarget.files && event.currentTarget.files[0];
+    if (file) importLocalData(file);
+  });
   $("#mobileMenu").addEventListener("click", () => {
     const isOpen = $("#sidebar").classList.toggle("mobile-open");
     $("#mobileMenu").setAttribute("aria-expanded", String(isOpen));
@@ -1015,29 +1218,8 @@
       return;
     }
     if (file.size > 1024 * 1024) { showToast("Ảnh đại diện cần nhỏ hơn 1 MB.", "error"); event.target.value = ""; return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") {
-        showToast("Không thể đọc ảnh đại diện.", "error");
-        event.target.value = "";
-        return;
-      }
-      const previousAvatar = currentUser.avatar;
-      currentUser.avatar = reader.result;
-      if (!saveLocalData()) {
-        currentUser.avatar = previousAvatar;
-        event.target.value = "";
-        return;
-      }
-      renderApp();
-      showToast("Ảnh đại diện đã được lưu trên thiết bị.");
-      event.target.value = "";
-    };
-    reader.onerror = () => {
-      showToast("Không thể đọc ảnh đại diện.", "error");
-      event.target.value = "";
-    };
-    reader.readAsDataURL(file);
+    processAvatarFile(file);
+    event.target.value = "";
   });
   $("#focusStartButton").addEventListener("click", startFocusTimer);
   $("#focusResetButton").addEventListener("click", () => {
@@ -1079,6 +1261,12 @@
         navigate("subjects");
       } else if (button.id === "sidebarProfile" || button.id === "topAvatar") {
         navigate("profile");
+      } else if (button.id === "startFocusFromWelcome") {
+        $("#focusTimerDisplay").scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          block: "center"
+        });
+        $("#focusStartButton").click();
       } else if (button.id === "profileAvatar") {
         $("#avatarInput").click();
       } else if (button.matches("[data-close-modal]")) {
@@ -1090,7 +1278,26 @@
     }
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") $$(".modal-backdrop:not([hidden])").forEach(closeModal);
+    const modal = $(".modal-backdrop:not([hidden])");
+    if (!modal) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeModal(modal);
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = $$('button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', modal)
+      .filter(element => !element.hidden && element.getClientRects().length > 0);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
@@ -1118,6 +1325,7 @@
     }, 60000);
     renderApp();
     scheduleDueNotifications();
+    window.setInterval(scheduleDueNotifications, 60 * 1000);
   }
 
   initializeLocalApp();

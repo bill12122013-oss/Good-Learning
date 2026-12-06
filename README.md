@@ -1,22 +1,16 @@
-# Học Tốt — bản thử nghiệm
+# Học Tốt
 
-Ứng dụng hiện mở trực tiếp, không yêu cầu tài khoản và chưa có thanh toán. Bài
-tập, hồ sơ, streak và phiên tập trung được lưu trong trình duyệt trên thiết bị
-này; dữ liệu không đồng bộ lên máy chủ hoặc thiết bị khác. Không lưu thông tin
-nhạy cảm trong bản thử nghiệm này.
+Học Tốt giúp bạn sắp xếp bài tập, lên lịch học và duy trì thời gian tập trung trong một giao diện gọn nhẹ. Ứng dụng miễn phí, không cần tài khoản và chạy trực tiếp trên trình duyệt.
 
-## Chạy ứng dụng
+## Bắt đầu
 
-Phục vụ thư mục này bằng localhost hoặc HTTPS rồi mở `index.html`. Không cần cấu
-hình Supabase hay MoMo để dùng các chức năng học tập.
+Mở `index.html` trong trình duyệt hoặc triển khai các tệp trong thư mục này lên một máy chủ web tĩnh. Thêm bài tập, chọn môn và hạn nộp để theo dõi kế hoạch; dùng Pomodoro và thống kê để nhìn lại tiến độ.
 
-## Dữ liệu và nhắc bài
+## Dữ liệu và quyền riêng tư
 
-- Dữ liệu mới nằm trong localStorage của trình duyệt (`hoctot.local.v1`).
-- Nếu tìm thấy dữ liệu bài tập từ bản demo cũ (`hoctot.users.v1`), ứng dụng nhập
-  bài tập và lịch sử học của hồ sơ đang dùng sang hồ sơ trên thiết bị; mật khẩu
-  cũ được xóa. Nếu có nhiều hồ sơ cũ nhưng không xác định được hồ sơ đang dùng,
-  ứng dụng không nhập để tránh trộn dữ liệu.
-- Thông báo bài đến hạn cần được cho phép trong trình duyệt và chỉ kiểm tra khi
-  mở ứng dụng. Push khi ứng dụng đã đóng chưa được bật.
-- Bản hiện tại không dùng backend, đăng nhập, thanh toán hoặc push nền.
+Bài tập, hồ sơ, chuỗi học tập và phiên tập trung được lưu trong trình duyệt trên thiết bị này; dữ liệu không tự đồng bộ lên máy chủ hoặc thiết bị khác. Trong trang Hồ sơ, dùng **Xuất file JSON** để sao lưu và **Nhập file** để khôi phục. Việc nhập sẽ thay thế dữ liệu hiện có.
+
+Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Thông báo trình duyệt cần được cấp quyền và có thể yêu cầu HTTPS hoặc localhost. Ảnh đại diện được thu nhỏ trước khi lưu.
+
+
+
