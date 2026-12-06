@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8f6ff">
   <meta name="application-name" content="Học Tốt">
-  <meta name="description" content="Lập kế hoạch học tập nhẹ nhàng với danh sách bài tập, lịch học, Pomodoro và thống kê tiến độ. Miễn phí, không cần tài khoản.">
+  <meta name="description" content="Đăng nhập vào Học Tốt để sắp xếp bài tập, lịch học, Pomodoro và theo dõi tiến độ học tập của bạn.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Học Tốt — Không bỏ lỡ bài tập">
-  <meta property="og:description" content="Lập kế hoạch học tập nhẹ nhàng với danh sách bài tập, lịch học, Pomodoro và thống kê tiến độ. Miễn phí, không cần tài khoản.">
+  <meta property="og:description" content="Đăng nhập vào Học Tốt để sắp xếp bài tập, lịch học, Pomodoro và theo dõi tiến độ học tập của bạn.">
   <meta property="og:image" content="og-image.svg">
   <meta property="og:image:alt" content="Học Tốt — Không bỏ lỡ bài tập">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Học Tốt — Không bỏ lỡ bài tập">
-  <meta name="twitter:description" content="Lập kế hoạch học tập nhẹ nhàng với danh sách bài tập, lịch học, Pomodoro và thống kê tiến độ.">
+  <meta name="twitter:description" content="Đăng nhập vào Học Tốt để sắp xếp bài tập, lịch học, Pomodoro và theo dõi tiến độ học tập của bạn.">
   <title>Học Tốt — Không bỏ lỡ bài tập</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,9 +21,43 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
+  <script type="module" src="auth.js"></script>
 </head>
 <body>
-  <div id="appView" class="app-view">
+  <main class="auth-view" id="authView">
+    <section class="auth-card" aria-labelledby="authTitle">
+      <a class="brand auth-brand" href="#" aria-label="Học Tốt">
+        <span class="brand-mark">h<span>+</span></span><span>học tốt</span>
+      </a>
+      <div class="auth-loading" id="authLoading" role="status">Đang kiểm tra phiên đăng nhập…<small>Cần kết nối internet để xác thực tài khoản qua Firebase.</small></div>
+      <div id="authFormPanel" hidden>
+        <div class="auth-heading">
+          <span class="eyebrow">KHÔNG GIAN HỌC TẬP CỦA BẠN</span>
+          <h1 id="authTitle">Chào mừng bạn trở lại</h1>
+          <p>Đăng nhập để tiếp tục kế hoạch học tập của mình.</p>
+        </div>
+        <p class="auth-message" id="authMessage" role="status" hidden></p>
+        <p class="auth-error" id="authError" role="alert" hidden></p>
+        <form class="auth-form" id="authForm">
+          <label class="field-label" for="authEmail">Email</label>
+          <input class="text-input" id="authEmail" type="email" autocomplete="email" placeholder="ban@example.com" required>
+          <label class="field-label" for="authPassword">Mật khẩu</label>
+          <input class="text-input" id="authPassword" type="password" autocomplete="current-password" minlength="6" placeholder="Ít nhất 6 ký tự" required>
+          <div id="authPasswordConfirmField" hidden>
+            <label class="field-label" for="authPasswordConfirm">Nhập lại mật khẩu</label>
+            <input class="text-input" id="authPasswordConfirm" type="password" autocomplete="new-password" minlength="6" placeholder="Nhập lại mật khẩu">
+          </div>
+          <div class="auth-form-actions">
+            <button class="auth-link" id="resetPasswordButton" type="button">Quên mật khẩu?</button>
+          </div>
+          <button class="button button-primary auth-submit" id="authSubmitButton" type="submit">Đăng nhập</button>
+        </form>
+        <p class="auth-switch"><span id="authSwitchText">Chưa có tài khoản?</span> <button class="auth-link" id="authModeToggle" type="button">Tạo tài khoản</button></p>
+        <p class="auth-privacy">Đăng nhập được xác thực qua Firebase. Bài tập của bạn vẫn được lưu riêng trên thiết bị này.</p>
+      </div>
+    </section>
+  </main>
+  <div id="appView" class="app-view" hidden>
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="#" aria-label="Học Tốt"><span class="brand-mark">h<span>+</span></span><span>học tốt</span></a>
       <div class="workspace-label">KHÔNG GIAN CỦA BẠN</div>
@@ -56,6 +90,7 @@
         <div class="topbar-actions">
           <div class="streak-status"><strong id="streakCount">🔥 0 ngày</strong><small id="streakNudge">Bắt đầu chuỗi học tập hôm nay nhé.</small></div>
           <button class="icon-button notification-button" id="notificationButton" aria-label="Bật thông báo" title="Bật nhắc bài"><span aria-hidden="true">♧</span><span class="notification-label" id="notificationButtonText">Bật thông báo</span><i id="notificationDot"></i></button>
+          <button class="button logout-button" id="logoutButton" type="button" aria-label="Đăng xuất"><span aria-hidden="true">↪</span><span class="logout-label">Đăng xuất</span></button>
           <button class="top-avatar avatar" id="topAvatar" aria-label="Mở hồ sơ">A</button>
         </div>
       </header>
@@ -71,8 +106,8 @@
             <h2 id="newUserWelcomeTitle">Việc học gọn hơn, mỗi ngày tiến một chút.</h2>
             <p>Gom bài tập, lịch học và thời gian tập trung vào một nơi — để bạn luôn biết mình nên làm gì tiếp theo.</p>
             <div class="welcome-benefits" aria-label="Điểm nổi bật">
-              <span>✓ Miễn phí, không cần tài khoản</span>
-              <span>✓ Dữ liệu lưu trên thiết bị</span>
+              <span>✓ Tài khoản được xác thực an toàn</span>
+              <span>✓ Bài tập riêng trên thiết bị này</span>
               <span>✓ Có thể xuất bản sao lưu</span>
             </div>
             <div class="new-user-actions">
@@ -207,7 +242,7 @@
         <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GÓC NHỎ CỦA RIÊNG BẠN</span><h1>Hồ sơ cá nhân <span>🌷</span></h1><p class="welcome-subtitle">Một chút về bạn và hành trình học tập của mình.</p></div></div>
         <div class="profile-layout">
           <section class="panel profile-card"><div class="profile-cover"><div class="cover-decoration">✦</div></div><div class="profile-main"><div class="profile-avatar-wrap"><button class="avatar profile-avatar" id="profileAvatar" aria-label="Thay đổi ảnh đại diện">A</button><label class="avatar-edit" for="avatarInput" title="Thay ảnh đại diện">✎</label><input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></div><span class="plan-badge" id="profilePlanBadge">CÔNG CỤ ĐANG MỞ</span><h2 id="profileName">Bạn học</h2><p id="profileEmail">Dữ liệu lưu trên thiết bị này</p><div class="profile-divider"></div><div class="profile-details"><div><span>Tham gia từ</span><strong id="memberSince">—</strong></div><div><span>Bài tập hoàn thành</span><strong id="profileDone">0 bài</strong></div></div></div></section>
-          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ trên thiết bị</h2><p>Không cần tài khoản hay đăng nhập.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Chỉ trên thiết bị này</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất file JSON</button><button class="button button-soft" id="importDataButton" type="button">Nhập file</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Bài tập và hồ sơ được lưu trong trình duyệt này; dữ liệu không tự đồng bộ giữa thiết bị. Hãy xuất bản sao lưu định kỳ. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
+          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ trên thiết bị</h2><p>Tài khoản được xác thực qua Firebase.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Chỉ trên thiết bị này</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất file JSON</button><button class="button button-soft" id="importDataButton" type="button">Nhập file</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Firebase xác thực tài khoản; bài tập và hồ sơ hiện vẫn lưu trong trình duyệt này, chưa đồng bộ sang thiết bị khác. Hãy xuất bản sao lưu định kỳ. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
         </div>
       </section>
       <footer class="page-footer"><span>Học Tốt <span class="footer-heart">♥</span> Học nhẹ nhàng, tiến xa hơn.</span><span>Dành cho những ước mơ lớn của bạn.</span></footer>

@@ -33,6 +33,7 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const appView = $("#appView");
   let currentUser = null;
+  let currentLocalDataKey = LOCAL_DATA_KEY;
   let currentFilter = "all";
   let taskSearch = "";
   let calendarDate = new Date();
@@ -85,6 +86,7 @@
   function normalizeLocalUser(user) {
     const normalized = createEmptyLocalUser();
     normalized.name = typeof user.name === "string" && user.name.trim() ? user.name.trim() : normalized.name;
+    normalized.email = typeof user.email === "string" ? user.email : "";
     normalized.avatar = typeof user.avatar === "string" ? user.avatar : "";
     normalized.createdAt = typeof user.createdAt === "string" ? user.createdAt : normalized.createdAt;
     normalized.tasks = Array.isArray(user.tasks)
@@ -104,8 +106,9 @@
   function saveLocalData(user = currentUser) {
     if (!user) return false;
     try {
-      localStorage.setItem(LOCAL_DATA_KEY, JSON.stringify({
+      localStorage.setItem(currentLocalDataKey, JSON.stringify({
         name: user.name,
+        email: user.email,
         avatar: user.avatar,
         createdAt: user.createdAt,
         tasks: user.tasks,
@@ -210,16 +213,43 @@
     return activeEmail;
   }
 
-  function readLocalUser() {
-    const activeEmail = removeLegacyCredentials();
+  function readLocalUser(firebaseAccount) {
+    removeLegacyCredentials();
+    currentLocalDataKey = `${LOCAL_DATA_KEY}.${firebaseAccount.uid}`;
+    const activeEmail = (firebaseAccount.email || "").trim().toLowerCase();
     try {
-      const saved = JSON.parse(localStorage.getItem(LOCAL_DATA_KEY) || "null");
-      if (saved && typeof saved === "object" && !Array.isArray(saved)) return normalizeLocalUser(saved);
+      const saved = JSON.parse(localStorage.getItem(currentLocalDataKey) || "null");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        const user = normalizeLocalUser(saved);
+        user.email = firebaseAccount.email || user.email;
+        if (!user.name || user.name === "Bạn học") {
+          user.name = firebaseAccount.displayName || activeEmail.split("@")[0] || "Bạn học";
+        }
+        return user;
+      }
     } catch (error) {
       console.error("Không thể đọc dữ liệu học tập đã lưu:", error);
     }
 
     const localUser = createEmptyLocalUser();
+    localUser.email = firebaseAccount.email || "";
+    localUser.name = firebaseAccount.displayName || activeEmail.split("@")[0] || localUser.name;
+    try {
+      const unassignedData = JSON.parse(localStorage.getItem(LOCAL_DATA_KEY) || "null");
+      if (unassignedData && typeof unassignedData === "object" && !Array.isArray(unassignedData)) {
+        const migratedUser = normalizeLocalUser(unassignedData);
+        migratedUser.email = localUser.email;
+        if (!migratedUser.name || migratedUser.name === "Bạn học") migratedUser.name = localUser.name;
+        if (saveLocalData(migratedUser)) {
+          localStorage.removeItem(LOCAL_DATA_KEY);
+          showToast("Dữ liệu trên thiết bị đã được gắn với tài khoản bạn vừa đăng nhập.");
+        }
+        return migratedUser;
+      }
+    } catch (error) {
+      console.error("Không thể chuyển dữ liệu học tập cũ:", error);
+    }
+
     try {
       const legacyUsers = JSON.parse(localStorage.getItem(LEGACY_USERS_KEY) || "null");
       if (legacyUsers && typeof legacyUsers === "object" && !Array.isArray(legacyUsers)) {
@@ -229,7 +259,7 @@
         const selectedAccount = accounts.find(({ key, user }) =>
           key.toLowerCase() === activeEmail || (typeof user.email === "string" && user.email.toLowerCase() === activeEmail)
         );
-        const accountsToImport = selectedAccount ? [selectedAccount.user] : accounts.length === 1 ? [accounts[0].user] : [];
+        const accountsToImport = selectedAccount ? [selectedAccount.user] : [];
         if (accountsToImport.length) {
           const account = accountsToImport[0];
           localUser.name = typeof account.name === "string" && account.name.trim()
@@ -249,8 +279,8 @@
           localUser.dailyLoginMs = account.dailyLoginMs && typeof account.dailyLoginMs === "object" && !Array.isArray(account.dailyLoginMs)
             ? Object.fromEntries(Object.entries(account.dailyLoginMs).filter(([, duration]) => Number.isFinite(duration) && duration >= 0))
             : {};
-        } else if (accounts.length > 1) {
-          showToast("Có nhiều hồ sơ demo cũ trên thiết bị. Để tránh trộn dữ liệu, chưa nhập bài tập cũ.", "error");
+        } else if (accounts.length) {
+          showToast("Không tìm thấy hồ sơ cũ khớp email này; dữ liệu cũ được giữ nguyên để tránh trộn tài khoản.", "error");
         }
       }
     } catch (error) {
@@ -366,8 +396,8 @@
     $("#sidebarName").textContent = currentUser.name;
     $("#sidebarPlan").textContent = "Miễn phí";
     $("#profileName").textContent = currentUser.name;
-    $("#profileEmail").textContent = "Dữ liệu lưu trên thiết bị này";
-    $("#infoEmail").textContent = "Chỉ trên thiết bị này";
+    $("#profileEmail").textContent = currentUser.email || "Tài khoản Firebase";
+    $("#infoEmail").textContent = "Dữ liệu riêng trên thiết bị này";
     $("#profileDone").textContent = `${done} bài`;
     $("#profilePlanBadge").textContent = "TẤT CẢ ĐỀU MIỄN PHÍ";
     $("#infoPlan").textContent = "Tất cả công cụ đều miễn phí";
@@ -1316,8 +1346,12 @@
     }
   });
 
-  function initializeLocalApp() {
-    currentUser = readLocalUser();
+  function initializeLocalApp(firebaseAccount) {
+    if (currentUser) stopLoginTracking();
+    if (loginTrackingInterval) window.clearInterval(loginTrackingInterval);
+    if (notificationInterval) window.clearInterval(notificationInterval);
+    currentUser = readLocalUser(firebaseAccount);
+    if (!currentUser.email) currentUser.email = firebaseAccount.email || "";
     appView.hidden = false;
     loginTrackingStartedAt = document.hidden ? 0 : Date.now();
     loginTrackingInterval = window.setInterval(() => {
@@ -1325,8 +1359,30 @@
     }, 60000);
     renderApp();
     scheduleDueNotifications();
-    window.setInterval(scheduleDueNotifications, 60 * 1000);
+    notificationInterval = window.setInterval(scheduleDueNotifications, 60 * 1000);
   }
 
-  initializeLocalApp();
+  function stopLocalApp() {
+    stopLoginTracking();
+    if (loginTrackingInterval) window.clearInterval(loginTrackingInterval);
+    if (notificationInterval) window.clearInterval(notificationInterval);
+    if (focusTimerInterval) window.clearInterval(focusTimerInterval);
+    loginTrackingInterval = null;
+    notificationInterval = null;
+    focusTimerInterval = null;
+    focusTimerDeadline = 0;
+    focusTimerRemaining = POMODORO_SECONDS;
+    currentUser = null;
+    currentLocalDataKey = LOCAL_DATA_KEY;
+  }
+
+  let notificationInterval = null;
+  window.addEventListener("hoctot:toast", event => {
+    const detail = event.detail;
+    if (detail && typeof detail.message === "string") {
+      showToast(detail.message, detail.type === "error" ? "error" : "success");
+    }
+  });
+  window.HocTotApp = { start: initializeLocalApp, stop: stopLocalApp };
+  window.dispatchEvent(new Event("hoctot:app-ready"));
 })();

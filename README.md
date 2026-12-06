@@ -1,16 +1,23 @@
 # Học Tốt
 
-Học Tốt giúp bạn sắp xếp bài tập, lên lịch học và duy trì thời gian tập trung trong một giao diện gọn nhẹ. Ứng dụng miễn phí, không cần tài khoản và chạy trực tiếp trên trình duyệt.
+Ứng dụng quản lý bài tập, lịch học, Pomodoro và tiến độ. Đăng nhập/đăng ký bằng email và mật khẩu qua Firebase Authentication.
 
-## Bắt đầu
+## Chạy ứng dụng
 
-Mở `index.html` trong trình duyệt hoặc triển khai các tệp trong thư mục này lên một máy chủ web tĩnh. Thêm bài tập, chọn môn và hạn nộp để theo dõi kế hoạch; dùng Pomodoro và thống kê để nhìn lại tiến độ.
+Ứng dụng dùng ES modules và Firebase CDN, vì vậy hãy chạy qua máy chủ web thay vì mở trực tiếp `index.html` bằng `file://`.
+
+```powershell
+python -m http.server 8765
+```
+
+Sau đó mở `http://localhost:8765`. Khi triển khai, dùng HTTPS và thêm hostname của website vào **Firebase Console → Authentication → Settings → Authorized domains**. Bật **Email/Password** trong **Authentication → Sign-in method**.
+
+## Cấu hình Firebase
+
+Cấu hình Firebase Web app nằm trong `firebase-config.js`. Các giá trị ở đó là cấu hình client dùng trong trình duyệt, không phải service-account credentials. Hạn chế API key theo referrer/domain trong Google Cloud Console khi có tên miền triển khai chính thức.
 
 ## Dữ liệu và quyền riêng tư
 
-Bài tập, hồ sơ, chuỗi học tập và phiên tập trung được lưu trong trình duyệt trên thiết bị này; dữ liệu không tự đồng bộ lên máy chủ hoặc thiết bị khác. Trong trang Hồ sơ, dùng **Xuất file JSON** để sao lưu và **Nhập file** để khôi phục. Việc nhập sẽ thay thế dữ liệu hiện có.
+Firebase xác thực tài khoản; bài tập, hồ sơ, streak và phiên tập trung hiện vẫn lưu trong trình duyệt trên thiết bị này, được tách theo Firebase UID. Dữ liệu chưa đồng bộ sang thiết bị khác. Dùng **Xuất file JSON** trong trang Hồ sơ để sao lưu và **Nhập file** để khôi phục.
 
-Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Thông báo trình duyệt cần được cấp quyền và có thể yêu cầu HTTPS hoặc localhost. Ảnh đại diện được thu nhỏ trước khi lưu.
-
-
-
+Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Thông báo trình duyệt cần được cấp quyền. Không lưu mật khẩu Firebase trong ứng dụng; Firebase SDK quản lý thông tin xác thực.
