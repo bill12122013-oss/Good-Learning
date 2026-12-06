@@ -29,3 +29,4 @@ Cấu hình Firebase Web app nằm trong `firebase-config.js`. Các giá trị �
 Firebase xác thực tài khoản; bài tập, hồ sơ và phiên tập trung được lưu cục bộ theo Firebase UID và đồng bộ qua Firestore sau khi database và Rules được bật. Thời lượng mở ứng dụng và quyền nhắc lịch chỉ lưu trên từng thiết bị. Dùng **Xuất file JSON** trong trang Hồ sơ để sao lưu và **Nhập file** để khôi phục.
 
 Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Thông báo trình duyệt cần được cấp quyền. Không lưu mật khẩu Firebase trong ứng dụng; Firebase SDK quản lý thông tin xác thực.
+
