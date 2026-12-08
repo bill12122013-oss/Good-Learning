@@ -11,12 +11,14 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   getFirestore,
   onSnapshot,
   runTransaction,
+  setDoc,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import firebaseConfig from "./firebase-config.js";
@@ -51,10 +53,18 @@ let cloudSyncTimer = null;
 let cloudSyncQueue = Promise.resolve();
 let lastCloudError = "";
 let classroomMembershipUnsubscribe = null;
+let classroomNotificationsUnsubscribe = null;
 let classroomSyncUid = null;
 let classroomSyncGeneration = 0;
 const classroomSubscriptions = new Map();
 const classroomData = new Map();
+const classroomNotificationSeen = new Set();
+let selectedClassroomId = null;
+let classroomDetailGeneration = 0;
+let classroomAssignmentsUnsubscribe = null;
+const classroomAssignmentSubscriptions = new Map();
+const classroomAssignments = new Map();
+const classroomSubmissionData = new Map();
 
 function publishSyncStatus(state, message) {
   window.dispatchEvent(new CustomEvent("hoctot:sync-status", { detail: { state, message } }));
@@ -143,8 +153,11 @@ function stopClassroomSync() {
   classroomSyncUid = null;
   if (classroomMembershipUnsubscribe) classroomMembershipUnsubscribe();
   classroomMembershipUnsubscribe = null;
+  if (classroomNotificationsUnsubscribe) classroomNotificationsUnsubscribe();
+  classroomNotificationsUnsubscribe = null;
   classroomSubscriptions.forEach(unsubscribers => unsubscribers.forEach(unsubscribe => unsubscribe()));
   classroomSubscriptions.clear();
+  closeClassroomDetail();
   classroomData.clear();
   renderClassrooms();
 }
@@ -160,9 +173,14 @@ function subscribeToClassroom(uid, classId, generation) {
       state.missing = true;
       state.loading = false;
     } else {
+      const wasOwner = state.ownerUid === uid;
       Object.assign(state, snapshot.data(), { loading: false, missing: false });
+      if (selectedClassroomId === classId && wasOwner !== (state.ownerUid === uid)) {
+        openClassroomDetail(classId);
+      }
     }
     renderClassrooms();
+    renderClassroomDetail();
   }, error => reportClassroomError(error, "tải thông tin lớp học"));
   const membersUnsubscribe = onSnapshot(collection(firestore, "classes", classId, "members"), snapshot => {
     if (generation !== classroomSyncGeneration || uid !== classroomSyncUid) return;
@@ -170,6 +188,7 @@ function subscribeToClassroom(uid, classId, generation) {
     if (!state) return;
     state.members = snapshot.docs.map(member => ({ uid: member.id, ...member.data() }));
     renderClassrooms();
+    renderClassroomDetail();
   }, error => reportClassroomError(error, "tải danh sách thành viên"));
   classroomSubscriptions.set(classId, [classUnsubscribe, membersUnsubscribe]);
   renderClassrooms();
@@ -187,11 +206,24 @@ function startClassroomSync(uid) {
         unsubscribers.forEach(unsubscribe => unsubscribe());
         classroomSubscriptions.delete(classId);
         classroomData.delete(classId);
+        if (selectedClassroomId === classId) closeClassroomDetail();
       }
     });
     snapshot.docs.forEach(item => subscribeToClassroom(uid, item.id, generation));
     renderClassrooms();
   }, error => reportClassroomError(error, "tải danh sách lớp"));
+  classroomNotificationsUnsubscribe = onSnapshot(collection(firestore, "users", uid, "classNotifications"), snapshot => {
+    snapshot.docs.forEach(notice => {
+      const key = `${uid}:${notice.id}`;
+      if (classroomNotificationSeen.has(key)) return;
+      classroomNotificationSeen.add(key);
+      const data = notice.data();
+      if (data.type === "class-deleted" && typeof data.className === "string") {
+        publishToast(`Lớp "${data.className}" đã bị xóa.`);
+      }
+      deleteDoc(notice.ref).catch(error => reportClassroomError(error, "xóa thông báo lớp"));
+    });
+  }, error => reportClassroomError(error, "tải thông báo lớp"));
 }
 
 function makeElement(tag, className, text) {
@@ -256,13 +288,18 @@ function renderClassrooms() {
     members.forEach(member => {
       const row = makeElement("li");
       row.append(makeElement("span", "", member.name || "Thành viên"));
-      row.append(makeElement("span", "", member.role === "owner" ? "Chủ lớp" : "Thành viên"));
+      const role = makeElement("span", "", member.role === "owner" ? "Chủ lớp" : "Thành viên");
+      row.append(role);
       roster.append(row);
     });
     card.append(roster);
 
+    const management = makeElement("div", "classroom-management");
+    const openButton = makeElement("button", "button button-soft", "Mở lớp");
+    openButton.type = "button";
+    openButton.dataset.classAction = "open";
+    management.append(openButton);
     if (isOwner) {
-      const management = makeElement("div", "classroom-management");
       const candidates = members.filter(member => member.uid !== classroom.ownerUid);
       if (candidates.length) {
         const select = document.createElement("select");
@@ -284,16 +321,184 @@ function renderClassrooms() {
       deleteButton.type = "button";
       deleteButton.dataset.classAction = "delete";
       management.append(deleteButton);
-      card.append(management);
     } else {
       const leaveButton = makeElement("button", "button button-ghost", "Rời lớp");
       leaveButton.type = "button";
       leaveButton.dataset.classAction = "leave";
-      const management = makeElement("div", "classroom-management");
       management.append(leaveButton);
-      card.append(management);
     }
+    card.append(management);
     container.append(card);
+  });
+}
+
+function stopClassroomDetailSync() {
+  classroomDetailGeneration += 1;
+  selectedClassroomId = null;
+  if (classroomAssignmentsUnsubscribe) classroomAssignmentsUnsubscribe();
+  classroomAssignmentsUnsubscribe = null;
+  classroomAssignmentSubscriptions.forEach(unsubscribe => unsubscribe());
+  classroomAssignmentSubscriptions.clear();
+  classroomAssignments.clear();
+  classroomSubmissionData.clear();
+}
+
+function closeClassroomDetail() {
+  stopClassroomDetailSync();
+  const overview = document.querySelector("#classroomOverview");
+  const detail = document.querySelector("#classroomDetailView");
+  if (overview) overview.hidden = false;
+  if (detail) detail.hidden = true;
+}
+
+function openClassroomDetail(classId) {
+  const classroom = classroomData.get(classId);
+  if (!classroom || classroom.loading || classroom.missing) return;
+  stopClassroomDetailSync();
+  selectedClassroomId = classId;
+  document.querySelector("#classroomOverview").hidden = true;
+  document.querySelector("#classroomDetailView").hidden = false;
+  renderClassroomDetail();
+
+  const generation = classroomDetailGeneration;
+  classroomAssignmentsUnsubscribe = onSnapshot(
+    collection(firestore, "classes", classId, "assignments"),
+    snapshot => {
+      if (generation !== classroomDetailGeneration || selectedClassroomId !== classId) return;
+      const assignments = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+      const assignmentIds = new Set(assignments.map(item => item.id));
+      classroomAssignmentSubscriptions.forEach((unsubscribe, assignmentId) => {
+        if (!assignmentIds.has(assignmentId)) {
+          unsubscribe();
+          classroomAssignmentSubscriptions.delete(assignmentId);
+          classroomSubmissionData.delete(assignmentId);
+        }
+      });
+      classroomAssignments.clear();
+      assignments.forEach(assignment => {
+        classroomAssignments.set(assignment.id, assignment);
+        if (!classroomAssignmentSubscriptions.has(assignment.id)) {
+          const submissionsRef = collection(firestore, "classes", classId, "assignments", assignment.id, "submissions");
+          const currentClass = classroomData.get(classId);
+          const isOwner = currentClass && currentClass.ownerUid === classroomSyncUid;
+          const subscription = isOwner
+            ? onSnapshot(submissionsRef, submissions => {
+              if (generation !== classroomDetailGeneration) return;
+              classroomSubmissionData.set(assignment.id, new Map(
+                submissions.docs.map(item => [item.id, item.data()])
+              ));
+              renderClassroomDetail();
+            }, error => reportClassroomError(error, "tải tiến độ bài tập"))
+            : onSnapshot(doc(submissionsRef, classroomSyncUid), submission => {
+              if (generation !== classroomDetailGeneration) return;
+              const progress = new Map();
+              if (submission.exists()) progress.set(classroomSyncUid, submission.data());
+              classroomSubmissionData.set(assignment.id, progress);
+              renderClassroomDetail();
+            }, error => reportClassroomError(error, "tải trạng thái bài tập"));
+          classroomAssignmentSubscriptions.set(assignment.id, subscription);
+        }
+      });
+      renderClassroomDetail();
+    },
+    error => reportClassroomError(error, "tải bài tập của lớp")
+  );
+}
+
+function renderClassroomDetail() {
+  const classId = selectedClassroomId;
+  if (!classId) return;
+  const classroom = classroomData.get(classId);
+  if (!classroom || classroom.loading) return;
+
+  const isOwner = classroom.ownerUid === classroomSyncUid;
+  document.querySelector("#classroomDetailName").textContent = classroom.name || "Lớp học";
+  document.querySelector("#classroomDetailMeta").textContent = `${(classroom.members || []).length} thành viên`;
+  const role = document.querySelector("#classroomDetailRole");
+  role.textContent = isOwner ? "CHỦ LỚP" : "THÀNH VIÊN";
+  role.classList.toggle("member", !isOwner);
+  document.querySelector("#classroomOwnerTools").hidden = !isOwner;
+  document.querySelector("#deleteClassroomFromDetailButton").hidden = !isOwner;
+  document.querySelector("#classroomAssignmentsHint").textContent = isOwner
+    ? "Theo dõi tiến độ hoàn thành của từng thành viên."
+    : "Đánh dấu hoàn thành khi bạn đã làm xong bài.";
+
+  if (isOwner) {
+    const membersList = document.querySelector("#classroomDetailMembers");
+    membersList.replaceChildren();
+    (classroom.members || []).forEach(member => {
+      const row = makeElement("li");
+      row.append(makeElement("span", "", member.name || "Thành viên"));
+      row.append(makeElement("span", "", member.role === "owner" ? "Chủ lớp" : "Thành viên"));
+      if (member.uid !== classroom.ownerUid) {
+        const kickButton = makeElement("button", "button button-ghost", "Xóa khỏi lớp");
+        kickButton.type = "button";
+        kickButton.dataset.classAction = "kick";
+        kickButton.dataset.memberUid = member.uid;
+        row.append(kickButton);
+      }
+      membersList.append(row);
+    });
+  }
+
+  const assignmentsList = document.querySelector("#classroomAssignmentsList");
+  const emptyAssignments = document.querySelector("#emptyClassroomAssignments");
+  assignmentsList.replaceChildren();
+  const assignments = Array.from(classroomAssignments.values())
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  emptyAssignments.hidden = assignments.length > 0;
+  if (!assignments.length) {
+    emptyAssignments.querySelector("small").textContent = isOwner
+      ? "Giao bài đầu tiên cho các thành viên trong lớp."
+      : "Chủ lớp chưa giao bài nào.";
+  }
+
+  assignments.forEach(assignment => {
+    const card = makeElement("article", "classroom-assignment-card");
+    const heading = makeElement("div", "classroom-assignment-heading");
+    heading.append(makeElement("h3", "", assignment.title || "Bài tập"));
+    if (isOwner) {
+      const deleteButton = makeElement("button", "button button-ghost classroom-assignment-delete", "Xóa bài");
+      deleteButton.type = "button";
+      deleteButton.dataset.classAction = "delete-assignment";
+      deleteButton.dataset.assignmentId = assignment.id;
+      heading.append(deleteButton);
+    }
+    card.append(heading);
+    if (assignment.dueDate) card.append(makeElement("p", "classroom-assignment-meta", `Hạn: ${assignment.dueDate}`));
+    if (assignment.note) card.append(makeElement("p", "classroom-assignment-note", assignment.note));
+
+    const progress = classroomSubmissionData.get(assignment.id) || new Map();
+    if (isOwner) {
+      const progressList = makeElement("ul", "classroom-assignment-progress");
+      const completeCount = (classroom.members || []).filter(member => progress.get(member.uid)?.completed).length;
+      card.append(makeElement("p", "classroom-assignment-meta", `${completeCount}/${(classroom.members || []).length} đã hoàn thành`));
+      (classroom.members || []).forEach(member => {
+        const row = makeElement("li");
+        row.append(makeElement("span", "", member.name || "Thành viên"));
+        if (member.uid === classroomSyncUid) {
+          const toggleButton = makeElement("button", "button button-soft", progress.get(member.uid)?.completed ? "Đã xong · Bỏ chọn" : "Đánh dấu đã xong");
+          toggleButton.type = "button";
+          toggleButton.dataset.classAction = "toggle-completion";
+          toggleButton.dataset.assignmentId = assignment.id;
+          row.append(toggleButton);
+        } else {
+          row.append(makeElement("span", progress.get(member.uid)?.completed ? "status-done" : "", progress.get(member.uid)?.completed ? "Đã hoàn thành" : "Chưa hoàn thành"));
+        }
+        progressList.append(row);
+      });
+      card.append(progressList);
+    } else {
+      const isComplete = Boolean(progress.get(classroomSyncUid)?.completed);
+      const actions = makeElement("div", "classroom-assignment-actions");
+      const toggleButton = makeElement("button", isComplete ? "button button-soft" : "button button-primary", isComplete ? "Đã hoàn thành · Bỏ đánh dấu" : "Đánh dấu hoàn thành");
+      toggleButton.type = "button";
+      toggleButton.dataset.classAction = "toggle-completion";
+      toggleButton.dataset.assignmentId = assignment.id;
+      actions.append(toggleButton);
+      card.append(actions);
+    }
+    assignmentsList.append(card);
   });
 }
 
@@ -427,6 +632,31 @@ async function deleteClassroom(classId) {
     }
   });
   const members = await getDocs(collection(firestore, "classes", classId, "members"));
+  const formerMembers = members.docs.filter(member => member.id !== user.uid);
+  for (let index = 0; index < formerMembers.length; index += 400) {
+    const batch = writeBatch(firestore);
+    formerMembers.slice(index, index + 400).forEach(member => {
+      batch.set(doc(firestore, "users", member.id, "classNotifications", classId), {
+        type: "class-deleted",
+        classId,
+        className: classroom.name,
+        createdAt: Date.now()
+      });
+    });
+    await batch.commit();
+  }
+
+  const assignments = await getDocs(collection(firestore, "classes", classId, "assignments"));
+  for (const assignment of assignments.docs) {
+    const submissions = await getDocs(collection(firestore, "classes", classId, "assignments", assignment.id, "submissions"));
+    const relatedDocuments = [...submissions.docs.map(submission => submission.ref), assignment.ref];
+    for (let index = 0; index < relatedDocuments.length; index += 400) {
+      const batch = writeBatch(firestore);
+      relatedDocuments.slice(index, index + 400).forEach(reference => batch.delete(reference));
+      await batch.commit();
+    }
+  }
+
   const deletions = [];
   members.docs.forEach(member => {
     deletions.push(classroomMemberRef(classId, member.id));
@@ -441,6 +671,60 @@ async function deleteClassroom(classId) {
   finalBatch.delete(doc(firestore, "classInvites", classroom.inviteCode));
   finalBatch.delete(classroomRef(classId));
   await finalBatch.commit();
+}
+
+async function removeClassroomMember(classId, memberUid) {
+  const user = latestUser;
+  const classroom = classroomData.get(classId);
+  if (!user || !classroom || classroom.ownerUid !== user.uid) {
+    throw new Error("Only the classroom owner can remove members.");
+  }
+  if (!memberUid || memberUid === user.uid) throw new Error("The classroom owner cannot remove themselves.");
+  const batch = writeBatch(firestore);
+  batch.delete(classroomMemberRef(classId, memberUid));
+  batch.delete(classroomPointerRef(memberUid, classId));
+  await batch.commit();
+}
+
+async function createClassAssignment(classId, title, dueDate, note) {
+  const user = latestUser;
+  const classroom = classroomData.get(classId);
+  if (!user || !classroom || classroom.ownerUid !== user.uid) {
+    throw new Error("Only the classroom owner can assign class work.");
+  }
+  const assignmentRef = doc(collection(firestore, "classes", classId, "assignments"));
+  await setDoc(assignmentRef, {
+    title: title.trim(),
+    dueDate,
+    note: note.trim(),
+    createdBy: user.uid,
+    createdAt: Date.now()
+  });
+}
+
+async function toggleClassAssignmentCompletion(classId, assignmentId) {
+  const user = latestUser;
+  if (!user || !classroomData.has(classId)) throw new Error("You must be a class member.");
+  const current = classroomSubmissionData.get(assignmentId)?.get(user.uid);
+  await setDoc(doc(firestore, "classes", classId, "assignments", assignmentId, "submissions", user.uid), {
+    uid: user.uid,
+    completed: !current?.completed,
+    updatedAt: Date.now()
+  });
+}
+
+async function deleteClassAssignment(classId, assignmentId) {
+  const classroom = classroomData.get(classId);
+  if (!latestUser || !classroom || classroom.ownerUid !== latestUser.uid) {
+    throw new Error("Only the classroom owner can delete class work.");
+  }
+  const submissions = await getDocs(collection(firestore, "classes", classId, "assignments", assignmentId, "submissions"));
+  for (let index = 0; index < submissions.docs.length; index += 400) {
+    const batch = writeBatch(firestore);
+    submissions.docs.slice(index, index + 400).forEach(submission => batch.delete(submission.ref));
+    await batch.commit();
+  }
+  await deleteDoc(doc(firestore, "classes", classId, "assignments", assignmentId));
 }
 
 function startClassroomHandlers() {
@@ -488,6 +772,34 @@ function startClassroomHandlers() {
     }
   });
 
+  document.querySelector("#backToClassroomsButton").addEventListener("click", closeClassroomDetail);
+
+  document.querySelector("#createClassAssignmentForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = document.querySelector("#createClassAssignmentButton");
+    const title = document.querySelector("#classAssignmentTitle").value.trim();
+    if (!title) {
+      publishToast("Nhập tên bài trước khi giao.", "error");
+      return;
+    }
+    button.disabled = true;
+    try {
+      await createClassAssignment(
+        selectedClassroomId,
+        title,
+        document.querySelector("#classAssignmentDueDate").value,
+        document.querySelector("#classAssignmentNote").value
+      );
+      form.reset();
+      publishToast("Đã giao bài cho cả lớp.");
+    } catch (error) {
+      reportClassroomError(error, "giao bài cho lớp");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   document.querySelector("#classroomList").addEventListener("click", async event => {
     const button = event.target.closest("[data-class-action]");
     if (!button) return;
@@ -495,6 +807,10 @@ function startClassroomHandlers() {
     if (!card) return;
     const classId = card.dataset.classId;
     const classroom = classroomData.get(classId);
+    if (button.dataset.classAction === "open") {
+      openClassroomDetail(classId);
+      return;
+    }
     if (button.dataset.classAction === "copy-code") {
       const input = card.querySelector(".classroom-invite input");
       if (!input) return;
@@ -526,7 +842,7 @@ function startClassroomHandlers() {
       } else if (button.dataset.classAction === "delete") {
         if (!window.confirm(`Xóa lớp “${classroom.name}” và danh sách thành viên? Thao tác này không thể hoàn tác.`)) return;
         await deleteClassroom(classId);
-        publishToast("Đã xóa lớp học.");
+        publishToast(`Lớp "${classroom.name}" đã bị xóa.`);
       } else if (button.dataset.classAction === "leave") {
         if (!window.confirm(`Rời lớp “${classroom.name}”?`)) return;
         await leaveClassroom(classId);
@@ -542,6 +858,44 @@ function startClassroomHandlers() {
       } else {
         reportClassroomError(error, "cập nhật lớp học");
       }
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.querySelector("#classroomDetailView").addEventListener("click", async event => {
+    const button = event.target.closest("[data-class-action]");
+    if (!button || !selectedClassroomId) return;
+    const classId = selectedClassroomId;
+    const classroom = classroomData.get(classId);
+    if (!classroom) return;
+    const action = button.dataset.classAction;
+    const memberUid = button.dataset.memberUid;
+    const member = (classroom.members || []).find(item => item.uid === memberUid);
+    const assignmentId = button.dataset.assignmentId;
+    const assignment = classroomAssignments.get(assignmentId);
+    if (action === "kick" && !window.confirm(`Xóa ${member ? member.name : "thành viên này"} khỏi lớp “${classroom.name}”?`)) return;
+    if (action === "delete-assignment" && !window.confirm(`Xóa bài “${assignment ? assignment.title : "này"}” và tiến độ của các thành viên?`)) return;
+    if (action === "delete" && !window.confirm(`Xóa lớp “${classroom.name}” và toàn bộ bài tập? Thao tác này không thể hoàn tác.`)) return;
+
+    button.disabled = true;
+    try {
+      if (action === "kick") {
+        await removeClassroomMember(classId, memberUid);
+        publishToast(`${member ? member.name : "Thành viên"} đã bị xóa khỏi lớp.`);
+      } else if (action === "toggle-completion") {
+        await toggleClassAssignmentCompletion(classId, assignmentId);
+        publishToast("Đã cập nhật trạng thái bài tập.");
+      } else if (action === "delete-assignment") {
+        await deleteClassAssignment(classId, assignmentId);
+        publishToast("Đã xóa bài tập của lớp.");
+      } else if (action === "delete") {
+        await deleteClassroom(classId);
+        closeClassroomDetail();
+        publishToast(`Lớp "${classroom.name}" đã bị xóa.`);
+      }
+    } catch (error) {
+      reportClassroomError(error, "cập nhật lớp học");
     } finally {
       button.disabled = false;
     }

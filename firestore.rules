@@ -49,6 +49,21 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /users/{userId}/classNotifications/{classId} {
+      allow read, delete: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(["type", "classId", "className", "createdAt"])
+        && request.resource.data.keys().hasAll(["type", "classId", "className", "createdAt"])
+        && request.resource.data.type == "class-deleted"
+        && request.resource.data.classId == classId
+        && request.resource.data.className is string
+        && request.resource.data.className.size() > 0
+        && request.resource.data.className.size() <= 60
+        && request.resource.data.createdAt is int
+        && isClassOwner(classId)
+        && exists(classMemberPath(classId, userId));
+    }
+
     match /users/{userId}/classMemberships/{classId} {
       allow read: if signedIn() && request.auth.uid == userId;
       allow create: if signedIn()
@@ -89,6 +104,38 @@ service cloud.firestore {
             && resource.data.status == "active"
             && request.resource.data.status == "deleting"));
       allow delete: if isClassOwner(classId);
+
+      match /assignments/{assignmentId} {
+        allow read: if isClassMember(classId);
+        allow create: if isClassOwner(classId)
+          && request.resource.data.keys().hasOnly(["title", "dueDate", "note", "createdBy", "createdAt"])
+          && request.resource.data.keys().hasAll(["title", "dueDate", "note", "createdBy", "createdAt"])
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.dueDate is string
+          && request.resource.data.note is string
+          && request.resource.data.note.size() <= 300
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt is int;
+        allow update: if false;
+        allow delete: if isClassOwner(classId);
+
+        match /submissions/{memberUid} {
+          allow get: if isClassMember(classId)
+            && (isClassOwner(classId) || request.auth.uid == memberUid);
+          allow list: if isClassOwner(classId);
+          allow create, update: if signedIn()
+            && request.auth.uid == memberUid
+            && isClassMember(classId)
+            && request.resource.data.keys().hasOnly(["uid", "completed", "updatedAt"])
+            && request.resource.data.keys().hasAll(["uid", "completed", "updatedAt"])
+            && request.resource.data.uid == memberUid
+            && request.resource.data.completed is bool
+            && request.resource.data.updatedAt is int;
+          allow delete: if isClassOwner(classId);
+        }
+      }
 
       match /members/{memberUid} {
         allow get: if isClassMember(classId)

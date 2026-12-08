@@ -211,6 +211,7 @@
       </section>
 
       <section class="page-content secondary-page" id="classroomsPage" hidden>
+        <div id="classroomOverview">
         <div class="welcome-row secondary-welcome">
           <div><span class="eyebrow">CÙNG NHAU HỌC TẬP</span><h1>Lớp học <span>🏫</span></h1><p class="welcome-subtitle">Tạo lớp hoặc tham gia bằng mã mời để học cùng mọi người trên các thiết bị.</p></div>
         </div>
@@ -236,6 +237,38 @@
           <div class="panel-heading classroom-list-heading"><div><h2>Lớp của bạn</h2><p>Các lớp bạn đã tạo hoặc tham gia.</p></div></div>
           <div class="classroom-list" id="classroomList"></div>
           <div class="dashboard-empty" id="emptyClassrooms"><span>♧</span><strong>Bạn chưa có lớp học nào</strong><small>Tạo lớp mới hoặc nhập mã mời để bắt đầu học cùng mọi người.</small></div>
+        </section>
+        </div>
+        <section class="classroom-detail-view" id="classroomDetailView" hidden>
+          <div class="welcome-row secondary-welcome classroom-detail-heading">
+            <div>
+              <button class="text-button classroom-back-button" id="backToClassroomsButton" type="button">← Danh sách lớp</button>
+              <span class="eyebrow">KHÔNG GIAN LỚP HỌC</span>
+              <h1 id="classroomDetailName">Lớp học</h1>
+              <p class="welcome-subtitle" id="classroomDetailMeta"></p>
+            </div>
+            <span class="classroom-role" id="classroomDetailRole"></span>
+          </div>
+          <section class="panel classroom-owner-tools" id="classroomOwnerTools" hidden>
+            <div class="panel-heading"><div><h2>Giao bài cho cả lớp</h2><p>Thành viên sẽ thấy bài và tự đánh dấu khi hoàn thành.</p></div></div>
+            <form id="createClassAssignmentForm" class="classroom-form class-assignment-form">
+              <label class="field-label" for="classAssignmentTitle">Tên bài</label>
+              <input class="text-input" id="classAssignmentTitle" type="text" maxlength="100" placeholder="Ví dụ: Ôn tập chương 3" required>
+              <div class="form-two-col">
+                <div><label class="field-label" for="classAssignmentDueDate">Hạn hoàn thành</label><input class="text-input" id="classAssignmentDueDate" type="date"></div>
+                <div><label class="field-label" for="classAssignmentNote">Ghi chú</label><input class="text-input" id="classAssignmentNote" type="text" maxlength="300" placeholder="Không bắt buộc"></div>
+              </div>
+              <button class="button button-primary" id="createClassAssignmentButton" type="submit">＋ Giao bài</button>
+            </form>
+            <div class="panel-heading classroom-roster-heading"><div><h2>Quản lý thành viên</h2><p>Chủ lớp có thể xóa thành viên khỏi lớp.</p></div></div>
+            <ul class="classroom-members classroom-detail-members" id="classroomDetailMembers"></ul>
+          </section>
+          <section class="panel classroom-assignment-panel">
+            <div class="panel-heading"><div><h2>Bài tập của lớp</h2><p id="classroomAssignmentsHint">Bài tập được giao cho các thành viên trong lớp.</p></div></div>
+            <div class="classroom-assignments-list" id="classroomAssignmentsList"></div>
+            <div class="dashboard-empty compact-empty" id="emptyClassroomAssignments"><span>✍️</span><strong>Chưa có bài tập lớp</strong><small>Chủ lớp có thể giao bài đầu tiên.</small></div>
+          </section>
+          <button class="button classroom-delete-button classroom-detail-delete" id="deleteClassroomFromDetailButton" type="button" data-class-action="delete">Xóa lớp học</button>
         </section>
       </section>
 
