@@ -1107,6 +1107,7 @@
       subjects: "#subjectsPage",
       assignments: "#assignmentsPage",
       calendar: "#calendarPage",
+      classrooms: "#classroomsPage",
       analytics: "#analyticsPage",
       profile: "#profilePage"
     };
@@ -1117,6 +1118,7 @@
       subjects: "Môn học",
       assignments: "Bài tập",
       calendar: "Lịch học",
+      classrooms: "Lớp học",
       analytics: "Thống kê",
       profile: "Hồ sơ cá nhân"
     };
@@ -1521,6 +1523,7 @@
   window.HocTotApp = {
     start: initializeLocalApp,
     stop: stopLocalApp,
+    getDisplayName: () => currentUser ? currentUser.name : "Bạn học",
     getCloudData: () => cloudDataFor(currentUser),
     mergeCloudData,
     toCloudData: cloudDataFor,

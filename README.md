@@ -1,6 +1,6 @@
 # Học Tốt
 
-Ứng dụng quản lý bài tập, lịch học, Pomodoro và tiến độ. Đăng nhập/đăng ký bằng email và mật khẩu qua Firebase Authentication; dữ liệu học tập có thể đồng bộ giữa các thiết bị bằng Cloud Firestore.
+Ứng dụng quản lý bài tập, lịch học, Pomodoro, tiến độ và lớp học. Đăng nhập/đăng ký bằng email và mật khẩu qua Firebase Authentication; dữ liệu học tập và lớp học có thể đồng bộ giữa các thiết bị bằng Cloud Firestore.
 
 ## Chạy ứng dụng
 
@@ -16,9 +16,13 @@ Sau đó mở `http://localhost:8765`. Khi triển khai, dùng HTTPS và thêm h
 
 1. Mở **Firebase Console → Firestore Database** trong đúng dự án, tạo database nếu chưa có (chọn Production mode).
 2. Mở thẻ **Rules**, thay nội dung bằng file [`firestore.rules`](./firestore.rules) trong dự án và nhấn **Publish**. Không bật quyền đọc/ghi công khai.
-3. Đăng nhập cùng một tài khoản Học Tốt trên các thiết bị. Bài tập, trạng thái hoàn thành, ảnh đại diện và phiên Pomodoro được đồng bộ riêng tại `users/{uid}/appData/main`.
+3. Đăng nhập trên các thiết bị. Bài tập, trạng thái hoàn thành, ảnh đại diện và phiên Pomodoro được đồng bộ riêng tại `users/{uid}/appData/main`; lớp học và mã mời được lưu trong các collection `classes`, `classInvites` và `users/{uid}/classMemberships`.
 
 Nếu bạn vừa tạo database hoặc publish Rules khi ứng dụng đang mở, hãy tải lại trang. Ứng dụng gộp các cập nhật theo thời gian chỉnh sửa, đồng bộ thao tác xóa và giữ bản lưu trên thiết bị khi ngoại tuyến. Trạng thái đồng bộ hiển thị trên thanh trên cùng; lỗi Rules hoặc cấu hình được báo trong giao diện. Mỗi tài khoản chỉ đọc/ghi được tài liệu có UID của chính mình.
+
+## Lớp học
+
+Tạo lớp để nhận mã mời 12 ký tự rồi chia sẻ mã đó. Thành viên đăng nhập tài khoản Học Tốt và nhập mã để tham gia; thay đổi được đồng bộ qua Firestore. Chủ lớp có thể chuyển quyền hoặc xóa lớp, thành viên có thể rời lớp. Rules giới hạn thao tác theo thành viên và chủ lớp. Các lớp được tạo khi ứng dụng dùng `localStorage` không tự động chuyển sang Firestore.
 
 ## Cấu hình Firebase
 
@@ -26,7 +30,7 @@ Cấu hình Firebase Web app nằm trong `firebase-config.js`. Các giá trị �
 
 ## Dữ liệu và quyền riêng tư
 
-Firebase xác thực tài khoản; bài tập, hồ sơ và phiên tập trung được lưu cục bộ theo Firebase UID và đồng bộ qua Firestore sau khi database và Rules được bật. Thời lượng mở ứng dụng và quyền nhắc lịch chỉ lưu trên từng thiết bị. Dùng **Xuất file JSON** trong trang Hồ sơ để sao lưu và **Nhập file** để khôi phục.
+Firebase xác thực tài khoản; bài tập, hồ sơ, phiên tập trung, lớp học và thành viên được lưu cục bộ và đồng bộ qua Firestore sau khi database và Rules được bật. Thời lượng mở ứng dụng và quyền nhắc lịch chỉ lưu trên từng thiết bị. Dùng **Xuất file JSON** trong trang Hồ sơ để sao lưu dữ liệu học tập.
 
 Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Thông báo trình duyệt cần được cấp quyền. Không lưu mật khẩu Firebase trong ứng dụng; Firebase SDK quản lý thông tin xác thực.
 

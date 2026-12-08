@@ -254,6 +254,33 @@ button { cursor: pointer; }
 .goal-progress span { height: 100%; display: block; border-radius: inherit; background: linear-gradient(90deg, #76c49c, #43a77a); transition: width .25s ease; }
 .secondary-page { min-height: calc(100vh - 118px); }
 .secondary-welcome { margin: 0 0 27px; padding: 10px 0 0; }
+.classroom-actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.classroom-form-panel { padding: 19px; }
+.classroom-form { display: grid; }
+.classroom-form .field-label { margin-top: 15px; }
+.classroom-form .button { justify-self: start; margin-top: 12px; }
+.invite-code-input { text-transform: uppercase; letter-spacing: 2px; }
+.classroom-list-section { margin-top: 24px; }
+.classroom-list-heading { margin-bottom: 12px; }
+.classroom-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.classroom-card { min-width: 0; padding: 18px; }
+.classroom-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.classroom-card-heading h3 { overflow-wrap: anywhere; margin: 0; color: #3a3c4e; font: 700 14px Manrope, sans-serif; }
+.classroom-role { flex: 0 0 auto; padding: 5px 7px; border-radius: 6px; color: #6f5dd0; background: #f1efff; font-size: 8px; font-weight: 800; }
+.classroom-role.member { color: #478b72; background: #edf8f2; }
+.classroom-meta { margin: 8px 0 12px; color: #9294a4; font-size: 9px; }
+.classroom-invite { display: flex; align-items: center; gap: 7px; margin: 12px 0; }
+.classroom-invite input { min-width: 0; max-width: 150px; color: #6153b4; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; }
+.classroom-invite .button { min-height: 34px; padding: 0 10px; font-size: 9px; }
+.classroom-members { display: grid; gap: 7px; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid #f0eff5; list-style: none; }
+.classroom-members li { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #666879; font-size: 10px; }
+.classroom-members li span:last-child { color: #9c9eac; font-size: 8px; }
+.classroom-management { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 14px; padding-top: 13px; border-top: 1px solid #f0eff5; }
+.classroom-management select { flex: 1 1 150px; min-height: 34px; padding: 6px 8px; font-size: 9px; }
+.classroom-management .button { min-height: 34px; padding: 0 10px; font-size: 9px; }
+.classroom-delete-button { color: #b8525e; background: #fff1f2; }
+.classroom-delete-button:hover { background: #ffe8eb; }
+.classroom-status { margin: 12px 0 0; color: #a64c5a; font-size: 9px; }
 .subject-groups { display: grid; gap: 24px; }
 .subject-group-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .subject-group-heading h2 { margin: 0; color: #454759; font: 700 14px Manrope, sans-serif; }
@@ -409,6 +436,7 @@ button { cursor: pointer; }
   .page-footer { display: none; }
   .secondary-welcome { margin-bottom: 20px; }
   .profile-layout { grid-template-columns: 1fr; }
+  .classroom-actions-grid, .classroom-list { grid-template-columns: 1fr; }
   .profile-card { max-width: none; }
   .profile-info-panel { padding: 16px; }
   .secondary-page { min-height: calc(100vh - 60px); }

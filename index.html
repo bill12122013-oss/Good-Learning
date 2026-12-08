@@ -66,6 +66,7 @@
         <button class="nav-item" data-view="subjects"><span class="nav-icon">▥</span> Môn học</button>
         <button class="nav-item" data-view="assignments"><span class="nav-icon">▤</span> Bài tập <span class="nav-count" id="navTaskCount">0</span></button>
         <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span> Lịch học</button>
+        <button class="nav-item" data-view="classrooms" aria-label="Lớp học" title="Lớp học"><span class="nav-icon">♧</span> Lớp học</button>
         <button class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
         <button class="nav-item" data-view="profile"><span class="nav-icon">◉</span> Hồ sơ cá nhân</button>
       </nav>
@@ -206,6 +207,35 @@
           <div class="panel-heading"><div><h2>Lịch đã lên</h2><p>Các bài tập có ngày học hoặc hạn nộp.</p></div></div>
           <div class="scheduled-lessons-list" id="scheduledLessonsList"></div>
           <div class="dashboard-empty" id="emptySchedule"><span>▦</span><strong>Chưa có lịch học</strong><small>Thêm bài tập và chọn ngày để lịch học xuất hiện ở đây.</small><button class="button button-soft" data-open-task>＋ Thêm lịch học</button></div>
+        </section>
+      </section>
+
+      <section class="page-content secondary-page" id="classroomsPage" hidden>
+        <div class="welcome-row secondary-welcome">
+          <div><span class="eyebrow">CÙNG NHAU HỌC TẬP</span><h1>Lớp học <span>🏫</span></h1><p class="welcome-subtitle">Tạo lớp hoặc tham gia bằng mã mời để học cùng mọi người trên các thiết bị.</p></div>
+        </div>
+        <div class="classroom-actions-grid">
+          <section class="panel classroom-form-panel">
+            <div class="panel-heading"><div><h2>Tạo lớp mới</h2><p>Bạn sẽ là chủ lớp và có thể chuyển quyền hoặc xóa lớp.</p></div></div>
+            <form id="createClassroomForm" class="classroom-form">
+              <label class="field-label" for="classroomName">Tên lớp</label>
+              <input class="text-input" id="classroomName" type="text" maxlength="60" placeholder="Ví dụ: Lớp Toán buổi tối" required>
+              <button class="button button-primary" id="createClassroomButton" type="submit">＋ Tạo lớp học</button>
+            </form>
+          </section>
+          <section class="panel classroom-form-panel">
+            <div class="panel-heading"><div><h2>Tham gia lớp</h2><p>Nhập mã mời do chủ lớp chia sẻ.</p></div></div>
+            <form id="joinClassroomForm" class="classroom-form">
+              <label class="field-label" for="classroomInviteCode">Mã mời</label>
+              <input class="text-input invite-code-input" id="classroomInviteCode" type="text" maxlength="12" autocomplete="off" placeholder="Nhập mã gồm 12 ký tự" required>
+              <button class="button button-soft" id="joinClassroomButton" type="submit">Tham gia lớp →</button>
+            </form>
+          </section>
+        </div>
+        <section class="classroom-list-section">
+          <div class="panel-heading classroom-list-heading"><div><h2>Lớp của bạn</h2><p>Các lớp bạn đã tạo hoặc tham gia.</p></div></div>
+          <div class="classroom-list" id="classroomList"></div>
+          <div class="dashboard-empty" id="emptyClassrooms"><span>♧</span><strong>Bạn chưa có lớp học nào</strong><small>Tạo lớp mới hoặc nhập mã mời để bắt đầu học cùng mọi người.</small></div>
         </section>
       </section>
 

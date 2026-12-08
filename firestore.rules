@@ -2,6 +2,28 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function classPath(classId) {
+      return /databases/$(database)/documents/classes/$(classId);
+    }
+
+    function classMemberPath(classId, userId) {
+      return /databases/$(database)/documents/classes/$(classId)/members/$(userId);
+    }
+
+    function isClassMember(classId) {
+      return signedIn() && exists(classMemberPath(classId, request.auth.uid));
+    }
+
+    function isClassOwner(classId) {
+      return signedIn()
+        && exists(classPath(classId))
+        && get(classPath(classId)).data.ownerUid == request.auth.uid;
+    }
+
     match /users/{userId}/appData/main {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow create, update: if request.auth != null
@@ -25,6 +47,94 @@ service cloud.firestore {
         && request.resource.data.deletedTasks is list
         && request.resource.data.focusSessions is list;
       allow delete: if false;
+    }
+
+    match /users/{userId}/classMemberships/{classId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(["classId", "createdAt"])
+        && request.resource.data.keys().hasAll(["classId", "createdAt"])
+        && request.resource.data.classId == classId
+        && request.resource.data.createdAt is int
+        && getAfter(classMemberPath(classId, userId)).data.uid == userId;
+      allow update: if false;
+      allow delete: if signedIn()
+        && (request.auth.uid == userId || isClassOwner(classId));
+    }
+
+    match /classes/{classId} {
+      allow get: if signedIn();
+      allow list: if isClassMember(classId);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(["name", "ownerUid", "inviteCode", "createdAt", "status"])
+        && request.resource.data.keys().hasAll(["name", "ownerUid", "inviteCode", "createdAt", "status"])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.inviteCode is string
+        && request.resource.data.createdAt is int
+        && request.resource.data.status == "active";
+      allow update: if isClassOwner(classId)
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ownerUid"])
+            && request.resource.data.ownerUid is string
+            && request.resource.data.ownerUid != request.auth.uid
+            && resource.data.status == "active"
+            && request.resource.data.status == "active"
+            && getAfter(classMemberPath(classId, request.resource.data.ownerUid)).data.role == "owner"
+            && getAfter(classMemberPath(classId, request.auth.uid)).data.role == "member")
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && resource.data.status == "active"
+            && request.resource.data.status == "deleting"));
+      allow delete: if isClassOwner(classId);
+
+      match /members/{memberUid} {
+        allow get: if isClassMember(classId)
+          || (signedIn() && request.auth.uid == memberUid);
+        allow list: if isClassMember(classId);
+        allow create: if signedIn()
+          && request.auth.uid == memberUid
+          && request.resource.data.keys().hasOnly(["uid", "name", "role", "joinedAt"])
+          && request.resource.data.keys().hasAll(["uid", "name", "role", "joinedAt"])
+          && request.resource.data.uid == memberUid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.joinedAt is int
+          && ((request.resource.data.role == "owner"
+              && getAfter(classPath(classId)).data.ownerUid == memberUid
+              && getAfter(classPath(classId)).data.status == "active")
+            || (request.resource.data.role == "member"
+              && get(classPath(classId)).data.ownerUid != memberUid
+              && get(classPath(classId)).data.status == "active"));
+        allow update: if isClassOwner(classId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["role"])
+          && ((memberUid == request.auth.uid
+              && request.resource.data.role == "member"
+              && getAfter(classPath(classId)).data.ownerUid != request.auth.uid)
+            || (memberUid != request.auth.uid
+              && request.resource.data.role == "owner"
+              && getAfter(classPath(classId)).data.ownerUid == memberUid));
+        allow delete: if isClassOwner(classId)
+          || (signedIn() && request.auth.uid == memberUid && resource.data.role == "member");
+      }
+    }
+
+    match /classInvites/{inviteCode} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(["classId", "createdAt"])
+        && request.resource.data.keys().hasAll(["classId", "createdAt"])
+        && request.resource.data.classId is string
+        && request.resource.data.createdAt is int
+        && getAfter(classPath(request.resource.data.classId)).data.ownerUid == request.auth.uid
+        && getAfter(classPath(request.resource.data.classId)).data.inviteCode == inviteCode
+        && getAfter(classPath(request.resource.data.classId)).data.status == "active";
+      allow update: if false;
+      allow delete: if isClassOwner(resource.data.classId);
     }
   }
 }
