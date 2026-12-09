@@ -804,7 +804,11 @@
       .join("");
     const markers = entries.map((entry, index) => {
       const tooltip = `${entry.label}${entry.fullDate ? ` · ${entry.fullDate}` : ""}: ${formatValue(entry.value)}`;
-      return `<circle cx="${x(index)}" cy="${y(entry.value)}" r="4" class="chart-marker"><title>${escapeHtml(tooltip)}</title></circle><text x="${x(index)}" y="188" text-anchor="middle" class="chart-day-label">${escapeHtml(entry.label)}</text>`;
+      const tooltipWidth = 174;
+      const tooltipX = Math.max(4, Math.min(width - tooltipWidth - 4, x(index) - tooltipWidth / 2));
+      const tooltipY = Math.max(4, y(entry.value) - 50);
+      const tooltipLabel = entry.fullDate ? `${entry.label} · ${entry.fullDate}` : entry.label;
+      return `<g class="chart-point" tabindex="0" role="img" aria-label="${escapeHtml(tooltip)}"><circle cx="${x(index)}" cy="${y(entry.value)}" r="12" class="chart-hit-area"></circle><circle cx="${x(index)}" cy="${y(entry.value)}" r="4" class="chart-marker"></circle><g class="chart-tooltip" aria-hidden="true"><rect x="${tooltipX}" y="${tooltipY}" width="${tooltipWidth}" height="42" rx="8"></rect><text x="${tooltipX + tooltipWidth / 2}" y="${tooltipY + 16}" text-anchor="middle" class="chart-tooltip-label">${escapeHtml(tooltipLabel)}</text><text x="${tooltipX + tooltipWidth / 2}" y="${tooltipY + 33}" text-anchor="middle" class="chart-tooltip-value">${escapeHtml(formatValue(entry.value))}</text></g></g><text x="${x(index)}" y="188" text-anchor="middle" class="chart-day-label">${escapeHtml(entry.label)}</text>`;
     }).join("");
     container.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}">${grid}<polyline points="${points}" class="chart-line"></polyline>${markers}</svg>`;
   }

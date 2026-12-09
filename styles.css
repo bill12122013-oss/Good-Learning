@@ -357,6 +357,14 @@ button { cursor: pointer; }
 .pie-legend-row small { color: #a0a1ae; font-size: 8px; white-space: nowrap; }
 .analytics-line-chart { min-height: 220px; margin: 12px -7px 0; }
 .analytics-line-chart svg { width: 100%; height: auto; overflow: visible; }
+.chart-point { cursor: pointer; outline: none; }
+.chart-hit-area { fill: transparent; pointer-events: all; }
+.chart-tooltip { opacity: 0; pointer-events: none; transition: opacity .12s ease; }
+.chart-point:hover .chart-tooltip, .chart-point:focus .chart-tooltip { opacity: 1; }
+.chart-tooltip rect { fill: #302d49; stroke: white; stroke-width: 1; }
+.chart-tooltip-label { fill: #d7d1ff; font-size: 9px; }
+.chart-tooltip-value { fill: white; font-size: 11px; font-weight: 700; }
+.chart-point:focus .chart-marker { stroke-width: 3.5; }
 .login-chart-panel { grid-column: 1 / -1; }
 .login-chart-panel .analytics-line-chart { max-width: 760px; margin-right: auto; margin-left: auto; }
 .analytics-chart-empty { display: grid; min-height: 170px; place-items: center; padding: 18px; color: #a0a1ae; font-size: 10px; text-align: center; }
