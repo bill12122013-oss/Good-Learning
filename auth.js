@@ -1,13 +1,18 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {
+  EmailAuthProvider,
+  GoogleAuthProvider,
   browserLocalPersistence,
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
-  signOut
+  signInWithPopup,
+  signOut,
+  updatePassword
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {
   collection,
@@ -42,7 +47,17 @@ const authMessage = document.querySelector("#authMessage");
 const resetPasswordButton = document.querySelector("#resetPasswordButton");
 const authSwitchText = document.querySelector("#authSwitchText");
 const authModeToggle = document.querySelector("#authModeToggle");
+const googleSignInButton = document.querySelector("#googleSignInButton");
 const logoutButton = document.querySelector("#logoutButton");
+const passwordChangeForm = document.querySelector("#passwordChangeForm");
+const passwordChangeFields = document.querySelector("#passwordChangeFields");
+const passwordChangeUnavailable = document.querySelector("#passwordChangeUnavailable");
+const currentPasswordInput = document.querySelector("#currentPassword");
+const newPasswordInput = document.querySelector("#newPassword");
+const confirmNewPasswordInput = document.querySelector("#confirmNewPassword");
+const passwordChangeButton = document.querySelector("#passwordChangeButton");
+const passwordChangeError = document.querySelector("#passwordChangeError");
+const passwordChangeMessage = document.querySelector("#passwordChangeMessage");
 let mode = "sign-in";
 let latestUser = null;
 let appReady = Boolean(window.HocTotApp);
@@ -995,7 +1010,11 @@ function errorMessage(error) {
     "auth/weak-password": "Mật khẩu cần có ít nhất 6 ký tự.",
     "auth/too-many-requests": "Bạn thử quá nhiều lần. Hãy đợi một lúc rồi thử lại.",
     "auth/network-request-failed": "Không kết nối được Firebase. Kiểm tra mạng rồi thử lại.",
-    "auth/operation-not-allowed": "Email/Password chưa được bật trong Firebase Authentication.",
+    "auth/operation-not-allowed": "Phương thức đăng nhập này chưa được bật trong Firebase Authentication.",
+    "auth/account-exists-with-different-credential": "Email này đã đăng ký bằng cách đăng nhập khác. Hãy đăng nhập bằng phương thức ban đầu.",
+    "auth/popup-blocked": "Trình duyệt đã chặn cửa sổ Google. Hãy cho phép cửa sổ bật lên rồi thử lại.",
+    "auth/popup-closed-by-user": "Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.",
+    "auth/cancelled-popup-request": "Yêu cầu đăng nhập Google đã bị hủy. Thử lại nhé.",
     "auth/configuration-not-found": "Firebase Authentication chưa được khởi tạo cho dự án. Kiểm tra Firebase Console → Authentication.",
     "auth/unauthorized-domain": "Tên miền hiện tại chưa được thêm vào Firebase Authentication → Authorized domains.",
     "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "Firebase apiKey chưa hợp lệ. Kiểm tra cấu hình trong firebase-config.js."
@@ -1023,6 +1042,7 @@ function applyAuthState(user) {
     return;
   }
   if (user) {
+    updatePasswordChangeAvailability(user);
     window.HocTotApp.start(user);
     startCloudSync(user.uid);
     startClassroomSync(user.uid);
@@ -1032,6 +1052,9 @@ function applyAuthState(user) {
   }
   stopCloudSync();
   stopClassroomSync();
+  passwordChangeForm.reset();
+  passwordChangeError.hidden = true;
+  passwordChangeMessage.hidden = true;
   window.HocTotApp.stop();
   appView.hidden = true;
   authView.hidden = false;
@@ -1044,9 +1067,29 @@ window.addEventListener("hoctot:app-ready", () => {
   applyAuthState(latestUser);
 }, { once: true });
 
+function updatePasswordChangeAvailability(user) {
+  const canChangePassword = user.providerData.some(provider => provider.providerId === "password");
+  passwordChangeFields.hidden = !canChangePassword;
+  passwordChangeUnavailable.hidden = canChangePassword;
+}
+
 authModeToggle.addEventListener("click", () => {
   mode = mode === "sign-in" ? "register" : "sign-in";
   updateAuthMode();
+});
+
+googleSignInButton.addEventListener("click", async () => {
+  authError.hidden = true;
+  authMessage.hidden = true;
+  googleSignInButton.disabled = true;
+  try {
+    await signInWithPopup(auth, new GoogleAuthProvider());
+  } catch (error) {
+    console.error("Firebase Google sign-in failed:", error);
+    showAuthError(errorMessage(error));
+  } finally {
+    googleSignInButton.disabled = false;
+  }
 });
 
 authForm.addEventListener("submit", async event => {
@@ -1073,6 +1116,46 @@ authForm.addEventListener("submit", async event => {
     showAuthError(errorMessage(error));
   } finally {
     authSubmitButton.disabled = false;
+  }
+});
+
+passwordChangeForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  passwordChangeError.hidden = true;
+  passwordChangeMessage.hidden = true;
+  if (newPasswordInput.value !== confirmNewPasswordInput.value) {
+    passwordChangeError.textContent = "Hai mật khẩu mới chưa khớp.";
+    passwordChangeError.hidden = false;
+    confirmNewPasswordInput.focus();
+    return;
+  }
+  if (!latestUser || !latestUser.email) {
+    passwordChangeError.textContent = "Không tìm thấy tài khoản đang đăng nhập.";
+    passwordChangeError.hidden = false;
+    return;
+  }
+
+  passwordChangeButton.disabled = true;
+  try {
+    const credential = EmailAuthProvider.credential(latestUser.email, currentPasswordInput.value);
+    await reauthenticateWithCredential(latestUser, credential);
+    await updatePassword(latestUser, newPasswordInput.value);
+    passwordChangeForm.reset();
+    passwordChangeMessage.textContent = "Đã đổi mật khẩu thành công.";
+    passwordChangeMessage.hidden = false;
+  } catch (error) {
+    console.error("Firebase password change failed:", error);
+    const messages = {
+      "auth/invalid-credential": "Mật khẩu hiện tại chưa chính xác.",
+      "auth/wrong-password": "Mật khẩu hiện tại chưa chính xác.",
+      "auth/weak-password": "Mật khẩu mới cần có ít nhất 6 ký tự.",
+      "auth/requires-recent-login": "Phiên đăng nhập đã cũ. Hãy đăng xuất, đăng nhập lại rồi đổi mật khẩu.",
+      "auth/network-request-failed": "Không kết nối được Firebase. Kiểm tra mạng rồi thử lại."
+    };
+    passwordChangeError.textContent = messages[error.code] || errorMessage(error);
+    passwordChangeError.hidden = false;
+  } finally {
+    passwordChangeButton.disabled = false;
   }
 });
 

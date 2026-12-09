@@ -40,6 +40,12 @@ button { cursor: pointer; }
 .auth-form .field-label { margin: 13px 0 7px; color: #55576a; }
 .auth-form .text-input { min-height: 45px; font-size: 12px; }
 .auth-form-actions { display: flex; justify-content: flex-end; margin-top: 9px; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 0; color: #9294a4; font-size: 10px; }
+.auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: #eeedf5; content: ""; }
+.google-sign-in { width: 100%; min-height: 45px; margin-top: 14px; border: 1px solid #e6e5ec; color: #3d3d46; background: white; }
+.google-sign-in:hover { border-color: #c9c7d2; background: #fafaff; }
+.google-sign-in svg { width: 17px; height: 17px; }
+.google-sign-in:disabled { cursor: wait; opacity: .6; }
 .auth-link { padding: 0; border: 0; color: #6f5dd0; background: transparent; font-size: 11px; font-weight: 700; }
 .auth-link:hover { color: #5140b5; text-decoration: underline; }
 .auth-submit { width: 100%; min-height: 45px; margin-top: 16px; }
@@ -51,6 +57,11 @@ button { cursor: pointer; }
 .auth-error, .auth-message { margin: 16px 0 0; padding: 10px 12px; border-radius: 8px; font-size: 11px; line-height: 1.6; }
 .auth-error { color: #a64c5a; background: #fff1f2; }
 .auth-message { color: #33785d; background: #edf8f2; }
+.password-panel { padding: 21px; }
+.password-change-form .field-label { margin: 14px 0 7px; }
+.password-change-form .text-input { min-height: 42px; }
+.password-change-form .button { width: 100%; margin-top: 16px; }
+.password-unavailable { color: #77798b; font-size: 11px; line-height: 1.7; }
 .logout-button { min-height: 33px; gap: 6px; padding: 0 9px; border: 1px solid #eceaf3; color: #777184; background: white; font-size: 10px; }
 .logout-button:hover { border-color: #e6d9dc; color: #b25d69; background: #fff7f7; }
 .logout-button > span:first-child { font-size: 15px; }

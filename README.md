@@ -1,6 +1,6 @@
 # Học Tốt
 
-Ứng dụng quản lý bài tập, lịch học, Pomodoro, tiến độ và lớp học. Đăng nhập/đăng ký bằng email và mật khẩu qua Firebase Authentication; dữ liệu học tập và lớp học có thể đồng bộ giữa các thiết bị bằng Cloud Firestore.
+Ứng dụng quản lý bài tập, lịch học, Pomodoro, tiến độ và lớp học. Đăng nhập bằng email/mật khẩu hoặc Google qua Firebase Authentication; người dùng email/mật khẩu có thể đổi mật khẩu trong Hồ sơ cá nhân. Dữ liệu học tập và lớp học có thể đồng bộ giữa các thiết bị bằng Cloud Firestore.
 
 ## Chạy ứng dụng
 
@@ -10,7 +10,7 @@
 python -m http.server 8765
 ```
 
-Sau đó mở `http://localhost:8765`. Khi triển khai, dùng HTTPS và thêm hostname của website vào **Firebase Console → Authentication → Settings → Authorized domains**. Bật **Email/Password** trong **Authentication → Sign-in method**.
+Sau đó mở `http://localhost:8765`. Khi triển khai, dùng HTTPS và thêm hostname của website vào **Firebase Console → Authentication → Settings → Authorized domains**. Bật **Email/Password** và **Google** trong **Authentication → Sign-in method** để cho phép cả hai phương thức đăng nhập.
 
 ## Bật đồng bộ nhiều thiết bị
 
