@@ -1,18 +1,12 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {
-  EmailAuthProvider,
   GoogleAuthProvider,
   browserLocalPersistence,
-  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  reauthenticateWithCredential,
-  sendPasswordResetEmail,
   setPersistence,
-  signInWithEmailAndPassword,
   signInWithPopup,
-  signOut,
-  updatePassword
+  signOut
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {
   collection,
@@ -26,39 +20,26 @@ import {
   setDoc,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import {
+  deleteObject,
+  getDownloadURL,
+  getStorage,
+  ref as storageRef,
+  uploadBytesResumable
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js";
 import firebaseConfig from "./firebase-config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const firestore = getFirestore(firebaseApp);
+const storage = getStorage(firebaseApp);
 const authView = document.querySelector("#authView");
 const appView = document.querySelector("#appView");
 const authFormPanel = document.querySelector("#authFormPanel");
 const authLoading = document.querySelector("#authLoading");
-const authForm = document.querySelector("#authForm");
-const authEmail = document.querySelector("#authEmail");
-const authPassword = document.querySelector("#authPassword");
-const authPasswordConfirm = document.querySelector("#authPasswordConfirm");
-const authPasswordConfirmField = document.querySelector("#authPasswordConfirmField");
-const authSubmitButton = document.querySelector("#authSubmitButton");
-const authTitle = document.querySelector("#authTitle");
 const authError = document.querySelector("#authError");
-const authMessage = document.querySelector("#authMessage");
-const resetPasswordButton = document.querySelector("#resetPasswordButton");
-const authSwitchText = document.querySelector("#authSwitchText");
-const authModeToggle = document.querySelector("#authModeToggle");
 const googleSignInButton = document.querySelector("#googleSignInButton");
 const logoutButton = document.querySelector("#logoutButton");
-const passwordChangeForm = document.querySelector("#passwordChangeForm");
-const passwordChangeFields = document.querySelector("#passwordChangeFields");
-const passwordChangeUnavailable = document.querySelector("#passwordChangeUnavailable");
-const currentPasswordInput = document.querySelector("#currentPassword");
-const newPasswordInput = document.querySelector("#newPassword");
-const confirmNewPasswordInput = document.querySelector("#confirmNewPassword");
-const passwordChangeButton = document.querySelector("#passwordChangeButton");
-const passwordChangeError = document.querySelector("#passwordChangeError");
-const passwordChangeMessage = document.querySelector("#passwordChangeMessage");
-let mode = "sign-in";
 let latestUser = null;
 let appReady = Boolean(window.HocTotApp);
 let cloudUnsubscribe = null;
@@ -80,6 +61,9 @@ let classroomAssignmentsUnsubscribe = null;
 const classroomAssignmentSubscriptions = new Map();
 const classroomAssignments = new Map();
 const classroomSubmissionData = new Map();
+const classroomPosts = new Map();
+let classroomPostsUnsubscribe = null;
+let classroomPostPreviewUrl = "";
 
 function publishSyncStatus(state, message) {
   window.dispatchEvent(new CustomEvent("hoctot:sync-status", { detail: { state, message } }));
@@ -142,8 +126,10 @@ function publishToast(message, type = "success") {
 
 function reportClassroomError(error, action) {
   console.error(`Classroom ${action} failed:`, error);
-  if (error.code === "permission-denied") {
-    publishToast("Firestore từ chối thao tác. Hãy cập nhật Rules theo hướng dẫn trong README rồi thử lại.", "error");
+  if (error.code === "permission-denied" || error.code === "storage/unauthorized") {
+    publishToast("Firebase từ chối thao tác. Hãy kiểm tra Firestore Rules và Storage Rules theo hướng dẫn trong README.", "error");
+  } else if (error.code === "storage/bucket-not-found") {
+    publishToast("Firebase Storage chưa được tạo. Hãy tạo bucket và publish Storage Rules theo hướng dẫn trong README.", "error");
   } else if (error.code === "unavailable" || error.code === "network-request-failed") {
     publishToast("Không kết nối được Firestore. Kiểm tra mạng rồi thử lại.", "error");
   } else {
@@ -352,10 +338,13 @@ function stopClassroomDetailSync() {
   selectedClassroomId = null;
   if (classroomAssignmentsUnsubscribe) classroomAssignmentsUnsubscribe();
   classroomAssignmentsUnsubscribe = null;
+  if (classroomPostsUnsubscribe) classroomPostsUnsubscribe();
+  classroomPostsUnsubscribe = null;
   classroomAssignmentSubscriptions.forEach(unsubscribe => unsubscribe());
   classroomAssignmentSubscriptions.clear();
   classroomAssignments.clear();
   classroomSubmissionData.clear();
+  classroomPosts.clear();
 }
 
 function closeClassroomDetail() {
@@ -418,6 +407,68 @@ function openClassroomDetail(classId) {
     },
     error => reportClassroomError(error, "tải bài tập của lớp")
   );
+  classroomPostsUnsubscribe = onSnapshot(
+    collection(firestore, "classes", classId, "posts"),
+    snapshot => {
+      if (generation !== classroomDetailGeneration || selectedClassroomId !== classId) return;
+      classroomPosts.clear();
+      snapshot.docs.forEach(item => classroomPosts.set(item.id, { id: item.id, ...item.data() }));
+      renderClassroomPosts();
+    },
+    error => reportClassroomError(error, "tải bài chia sẻ")
+  );
+}
+
+function formatClassroomPostDate(timestamp) {
+  if (!Number.isFinite(timestamp)) return "Vừa xong";
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(timestamp));
+}
+
+function renderClassroomPosts() {
+  const list = document.querySelector("#classroomPostsList");
+  if (!list) return;
+  const classroom = classroomData.get(selectedClassroomId);
+  const isOwner = classroom && classroom.ownerUid === classroomSyncUid;
+  const posts = Array.from(classroomPosts.values())
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  document.querySelector("#emptyClassroomPosts").hidden = posts.length > 0;
+  list.replaceChildren();
+  posts.forEach(post => {
+    const card = makeElement("article", "classroom-post-card");
+    const heading = makeElement("div", "classroom-post-heading");
+    const author = makeElement("div", "classroom-post-author");
+    author.append(makeElement("strong", "", post.authorName || "Thành viên"));
+    author.append(makeElement("time", "", formatClassroomPostDate(post.createdAt)));
+    heading.append(author);
+    if (post.authorUid === classroomSyncUid || isOwner) {
+      const deleteButton = makeElement("button", "button button-ghost classroom-post-delete", "Xóa bài");
+      deleteButton.type = "button";
+      deleteButton.dataset.classAction = "delete-post";
+      deleteButton.dataset.postId = post.id;
+      heading.append(deleteButton);
+    }
+    card.append(heading);
+    if (post.caption) card.append(makeElement("p", "classroom-post-caption", post.caption));
+    if (post.mediaUrl && post.mediaType === "image") {
+      const image = makeElement("img", "classroom-post-media");
+      image.src = post.mediaUrl;
+      image.alt = post.caption ? `Ảnh được chia sẻ: ${post.caption}` : "Ảnh được chia sẻ với lớp";
+      image.loading = "lazy";
+      card.append(image);
+    } else if (post.mediaUrl && post.mediaType === "video") {
+      const video = makeElement("video", "classroom-post-media");
+      video.src = post.mediaUrl;
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      video.setAttribute("aria-label", post.caption ? `Video được chia sẻ: ${post.caption}` : "Video được chia sẻ với lớp");
+      card.append(video);
+    }
+    list.append(card);
+  });
 }
 
 function renderClassroomDetail() {
@@ -437,6 +488,7 @@ function renderClassroomDetail() {
   document.querySelector("#classroomAssignmentsHint").textContent = isOwner
     ? "Theo dõi tiến độ hoàn thành của từng thành viên."
     : "Đánh dấu hoàn thành khi bạn đã làm xong bài.";
+  renderClassroomPosts();
 
   if (isOwner) {
     const membersList = document.querySelector("#classroomDetailMembers");
@@ -661,6 +713,19 @@ async function deleteClassroom(classId) {
     await batch.commit();
   }
 
+  const posts = await getDocs(collection(firestore, "classes", classId, "posts"));
+  for (const post of posts.docs) {
+    const mediaPath = post.data().mediaPath;
+    if (typeof mediaPath === "string" && mediaPath) {
+      await deleteClassroomMedia(mediaPath);
+    }
+  }
+  for (let index = 0; index < posts.docs.length; index += 400) {
+    const batch = writeBatch(firestore);
+    posts.docs.slice(index, index + 400).forEach(post => batch.delete(post.ref));
+    await batch.commit();
+  }
+
   const assignments = await getDocs(collection(firestore, "classes", classId, "assignments"));
   for (const assignment of assignments.docs) {
     const submissions = await getDocs(collection(firestore, "classes", classId, "assignments", assignment.id, "submissions"));
@@ -742,7 +807,161 @@ async function deleteClassAssignment(classId, assignmentId) {
   await deleteDoc(doc(firestore, "classes", classId, "assignments", assignmentId));
 }
 
+function validateClassroomMedia(file) {
+  const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  const videoTypes = ["video/mp4", "video/webm", "video/quicktime"];
+  if (imageTypes.includes(file.type)) {
+    if (file.size > 10 * 1024 * 1024) throw new Error("Ảnh cần nhỏ hơn hoặc bằng 10 MB.");
+    return "image";
+  }
+  if (videoTypes.includes(file.type)) {
+    if (file.size > 50 * 1024 * 1024) throw new Error("Video cần nhỏ hơn hoặc bằng 50 MB.");
+    return "video";
+  }
+  throw new Error("Chọn ảnh JPG, PNG, WebP, GIF hoặc video MP4, WebM, MOV.");
+}
+
+function clearClassroomPostPreview() {
+  if (classroomPostPreviewUrl) URL.revokeObjectURL(classroomPostPreviewUrl);
+  classroomPostPreviewUrl = "";
+  const preview = document.querySelector("#classroomPostPreview");
+  preview.replaceChildren();
+  preview.hidden = true;
+}
+
+function showClassroomPostPreview(file, mediaType) {
+  clearClassroomPostPreview();
+  classroomPostPreviewUrl = URL.createObjectURL(file);
+  const preview = document.querySelector("#classroomPostPreview");
+  const media = mediaType === "image" ? makeElement("img", "classroom-post-media") : makeElement("video", "classroom-post-media");
+  media.src = classroomPostPreviewUrl;
+  if (mediaType === "image") {
+    media.alt = "Xem trước ảnh sẽ đăng";
+  } else {
+    media.controls = true;
+    media.playsInline = true;
+    media.preload = "metadata";
+  }
+  preview.append(media);
+  preview.hidden = false;
+}
+
+async function createClassroomPost(classId, caption, file, mediaType, onProgress) {
+  const user = latestUser;
+  const classroom = classroomData.get(classId);
+  if (!user || !classroom) {
+    throw new Error("Bạn cần là thành viên lớp mới có thể đăng bài.");
+  }
+  const member = (classroom.members || []).find(item => item.uid === user.uid);
+  const postRef = doc(collection(firestore, "classes", classId, "posts"));
+  const mediaPath = `classes/${classId}/posts/${postRef.id}/${user.uid}`;
+  const upload = uploadBytesResumable(storageRef(storage, mediaPath), file, {
+    contentType: file.type,
+    customMetadata: { uploadedBy: user.uid }
+  });
+  const uploaded = await new Promise((resolve, reject) => {
+    upload.on("state_changed", snapshot => {
+      onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
+    }, reject, () => resolve(upload.snapshot));
+  });
+  const mediaUrl = await getDownloadURL(uploaded.ref);
+  try {
+    await setDoc(postRef, {
+      authorUid: user.uid,
+      authorName: member ? member.name : window.HocTotApp.getDisplayName(),
+      caption: caption.trim(),
+      mediaPath,
+      mediaType,
+      mediaUrl,
+      createdAt: Date.now()
+    });
+  } catch (error) {
+    try {
+      await deleteObject(uploaded.ref);
+    } catch (cleanupError) {
+      console.error("Could not clean up an unposted classroom media file:", cleanupError);
+    }
+    throw error;
+  }
+}
+
+async function deleteClassroomPost(classId, postId) {
+  const post = classroomPosts.get(postId);
+  const classroom = classroomData.get(classId);
+  if (!latestUser || !post || !classroom
+    || (post.authorUid !== latestUser.uid && classroom.ownerUid !== latestUser.uid)) {
+    throw new Error("Only the post author or classroom owner can delete this post.");
+  }
+  if (typeof post.mediaPath === "string" && post.mediaPath) {
+    await deleteClassroomMedia(post.mediaPath);
+  }
+  await deleteDoc(doc(firestore, "classes", classId, "posts", postId));
+  publishToast("Đã xóa bài chia sẻ.");
+}
+
+async function deleteClassroomMedia(mediaPath) {
+  try {
+    await deleteObject(storageRef(storage, mediaPath));
+  } catch (error) {
+    if (error.code !== "storage/object-not-found") throw error;
+  }
+}
+
 function startClassroomHandlers() {
+  document.querySelector("#classroomPostMedia").addEventListener("change", event => {
+    const file = event.currentTarget.files && event.currentTarget.files[0];
+    if (!file) {
+      clearClassroomPostPreview();
+      return;
+    }
+    try {
+      const mediaType = validateClassroomMedia(file);
+      showClassroomPostPreview(file, mediaType);
+      document.querySelector("#classroomPostStatus").hidden = true;
+    } catch (error) {
+      event.currentTarget.value = "";
+      clearClassroomPostPreview();
+      publishToast(error.message, "error");
+    }
+  });
+
+  document.querySelector("#classroomPostForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = document.querySelector("#classroomPostButton");
+    const file = document.querySelector("#classroomPostMedia").files[0];
+    if (!file || !selectedClassroomId) return;
+    let mediaType;
+    try {
+      mediaType = validateClassroomMedia(file);
+    } catch (error) {
+      publishToast(error.message, "error");
+      return;
+    }
+    button.disabled = true;
+    const status = document.querySelector("#classroomPostStatus");
+    status.hidden = false;
+    status.textContent = "Đang tải lên: 0%";
+    try {
+      await createClassroomPost(
+        selectedClassroomId,
+        document.querySelector("#classroomPostCaption").value,
+        file,
+        mediaType,
+        progress => { status.textContent = `Đang tải lên: ${progress}%`; }
+      );
+      form.reset();
+      clearClassroomPostPreview();
+      status.hidden = true;
+      publishToast("Đã chia sẻ với lớp.");
+    } catch (error) {
+      reportClassroomError(error, "đăng ảnh hoặc video");
+      status.textContent = "Tải lên chưa hoàn tất. Hãy thử lại.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   document.querySelector("#createClassroomForm").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -889,8 +1108,10 @@ function startClassroomHandlers() {
     const member = (classroom.members || []).find(item => item.uid === memberUid);
     const assignmentId = button.dataset.assignmentId;
     const assignment = classroomAssignments.get(assignmentId);
+    const postId = button.dataset.postId;
     if (action === "kick" && !window.confirm(`Xóa ${member ? member.name : "thành viên này"} khỏi lớp “${classroom.name}”?`)) return;
     if (action === "delete-assignment" && !window.confirm(`Xóa bài “${assignment ? assignment.title : "này"}” và tiến độ của các thành viên?`)) return;
+    if (action === "delete-post" && !window.confirm("Xóa bài chia sẻ này khỏi lớp?")) return;
     if (action === "delete" && !window.confirm(`Xóa lớp “${classroom.name}” và toàn bộ bài tập? Thao tác này không thể hoàn tác.`)) return;
 
     button.disabled = true;
@@ -904,6 +1125,8 @@ function startClassroomHandlers() {
       } else if (action === "delete-assignment") {
         await deleteClassAssignment(classId, assignmentId);
         publishToast("Đã xóa bài tập của lớp.");
+      } else if (action === "delete-post") {
+        await deleteClassroomPost(classId, postId);
       } else if (action === "delete") {
         await deleteClassroom(classId);
         closeClassroomDetail();
@@ -995,23 +1218,12 @@ function showAuthError(message) {
   authError.hidden = false;
 }
 
-function showAuthMessage(message) {
-  authError.hidden = true;
-  authMessage.textContent = message;
-  authMessage.hidden = false;
-}
-
 function errorMessage(error) {
   const messages = {
-    "auth/email-already-in-use": "Email này đã có tài khoản. Hãy đăng nhập thay vì đăng ký.",
-    "auth/invalid-email": "Địa chỉ email chưa đúng định dạng.",
-    "auth/invalid-credential": "Email hoặc mật khẩu chưa chính xác.",
-    "auth/user-disabled": "Tài khoản này hiện đã bị vô hiệu hóa.",
-    "auth/weak-password": "Mật khẩu cần có ít nhất 6 ký tự.",
     "auth/too-many-requests": "Bạn thử quá nhiều lần. Hãy đợi một lúc rồi thử lại.",
     "auth/network-request-failed": "Không kết nối được Firebase. Kiểm tra mạng rồi thử lại.",
     "auth/operation-not-allowed": "Phương thức đăng nhập này chưa được bật trong Firebase Authentication.",
-    "auth/account-exists-with-different-credential": "Email này đã đăng ký bằng cách đăng nhập khác. Hãy đăng nhập bằng phương thức ban đầu.",
+    "auth/account-exists-with-different-credential": "Email này đã được dùng với phương thức đăng nhập khác. Hãy kiểm tra nhà cung cấp đăng nhập trong Firebase.",
     "auth/popup-blocked": "Trình duyệt đã chặn cửa sổ Google. Hãy cho phép cửa sổ bật lên rồi thử lại.",
     "auth/popup-closed-by-user": "Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.",
     "auth/cancelled-popup-request": "Yêu cầu đăng nhập Google đã bị hủy. Thử lại nhé.",
@@ -1022,27 +1234,12 @@ function errorMessage(error) {
   return messages[error.code] || "Không thể xác thực lúc này. Kiểm tra cấu hình Firebase và thử lại.";
 }
 
-function updateAuthMode() {
-  const isRegistering = mode === "register";
-  authTitle.textContent = isRegistering ? "Tạo tài khoản Học Tốt" : "Chào mừng bạn trở lại";
-  authSubmitButton.textContent = isRegistering ? "Tạo tài khoản" : "Đăng nhập";
-  authSwitchText.textContent = isRegistering ? "Đã có tài khoản?" : "Chưa có tài khoản?";
-  authModeToggle.textContent = isRegistering ? "Đăng nhập" : "Tạo tài khoản";
-  authPassword.autocomplete = isRegistering ? "new-password" : "current-password";
-  authPasswordConfirmField.hidden = !isRegistering;
-  authPasswordConfirm.required = isRegistering;
-  resetPasswordButton.hidden = isRegistering;
-  authError.hidden = true;
-  authMessage.hidden = true;
-}
-
 function applyAuthState(user) {
   if (!window.HocTotApp) {
     appReady = false;
     return;
   }
   if (user) {
-    updatePasswordChangeAvailability(user);
     window.HocTotApp.start(user);
     startCloudSync(user.uid);
     startClassroomSync(user.uid);
@@ -1052,9 +1249,6 @@ function applyAuthState(user) {
   }
   stopCloudSync();
   stopClassroomSync();
-  passwordChangeForm.reset();
-  passwordChangeError.hidden = true;
-  passwordChangeMessage.hidden = true;
   window.HocTotApp.stop();
   appView.hidden = true;
   authView.hidden = false;
@@ -1067,20 +1261,8 @@ window.addEventListener("hoctot:app-ready", () => {
   applyAuthState(latestUser);
 }, { once: true });
 
-function updatePasswordChangeAvailability(user) {
-  const canChangePassword = user.providerData.some(provider => provider.providerId === "password");
-  passwordChangeFields.hidden = !canChangePassword;
-  passwordChangeUnavailable.hidden = canChangePassword;
-}
-
-authModeToggle.addEventListener("click", () => {
-  mode = mode === "sign-in" ? "register" : "sign-in";
-  updateAuthMode();
-});
-
 googleSignInButton.addEventListener("click", async () => {
   authError.hidden = true;
-  authMessage.hidden = true;
   googleSignInButton.disabled = true;
   try {
     await signInWithPopup(auth, new GoogleAuthProvider());
@@ -1089,94 +1271,6 @@ googleSignInButton.addEventListener("click", async () => {
     showAuthError(errorMessage(error));
   } finally {
     googleSignInButton.disabled = false;
-  }
-});
-
-authForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  authError.hidden = true;
-  authMessage.hidden = true;
-  const email = authEmail.value.trim();
-  const password = authPassword.value;
-  if (mode === "register" && password !== authPasswordConfirm.value) {
-    showAuthError("Hai mật khẩu chưa khớp.");
-    authPasswordConfirm.focus();
-    return;
-  }
-
-  authSubmitButton.disabled = true;
-  try {
-    if (mode === "register") {
-      await createUserWithEmailAndPassword(auth, email, password);
-    } else {
-      await signInWithEmailAndPassword(auth, email, password);
-    }
-  } catch (error) {
-    console.error("Firebase Authentication failed:", error);
-    showAuthError(errorMessage(error));
-  } finally {
-    authSubmitButton.disabled = false;
-  }
-});
-
-passwordChangeForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  passwordChangeError.hidden = true;
-  passwordChangeMessage.hidden = true;
-  if (newPasswordInput.value !== confirmNewPasswordInput.value) {
-    passwordChangeError.textContent = "Hai mật khẩu mới chưa khớp.";
-    passwordChangeError.hidden = false;
-    confirmNewPasswordInput.focus();
-    return;
-  }
-  if (!latestUser || !latestUser.email) {
-    passwordChangeError.textContent = "Không tìm thấy tài khoản đang đăng nhập.";
-    passwordChangeError.hidden = false;
-    return;
-  }
-
-  passwordChangeButton.disabled = true;
-  try {
-    const credential = EmailAuthProvider.credential(latestUser.email, currentPasswordInput.value);
-    await reauthenticateWithCredential(latestUser, credential);
-    await updatePassword(latestUser, newPasswordInput.value);
-    passwordChangeForm.reset();
-    passwordChangeMessage.textContent = "Đã đổi mật khẩu thành công.";
-    passwordChangeMessage.hidden = false;
-  } catch (error) {
-    console.error("Firebase password change failed:", error);
-    const messages = {
-      "auth/invalid-credential": "Mật khẩu hiện tại chưa chính xác.",
-      "auth/wrong-password": "Mật khẩu hiện tại chưa chính xác.",
-      "auth/weak-password": "Mật khẩu mới cần có ít nhất 6 ký tự.",
-      "auth/requires-recent-login": "Phiên đăng nhập đã cũ. Hãy đăng xuất, đăng nhập lại rồi đổi mật khẩu.",
-      "auth/network-request-failed": "Không kết nối được Firebase. Kiểm tra mạng rồi thử lại."
-    };
-    passwordChangeError.textContent = messages[error.code] || errorMessage(error);
-    passwordChangeError.hidden = false;
-  } finally {
-    passwordChangeButton.disabled = false;
-  }
-});
-
-resetPasswordButton.addEventListener("click", async () => {
-  authError.hidden = true;
-  authMessage.hidden = true;
-  const email = authEmail.value.trim();
-  if (!email) {
-    showAuthError("Nhập email trước để nhận liên kết đặt lại mật khẩu.");
-    authEmail.focus();
-    return;
-  }
-  resetPasswordButton.disabled = true;
-  try {
-    await sendPasswordResetEmail(auth, email);
-    showAuthMessage("Nếu email có tài khoản, Firebase sẽ gửi hướng dẫn đặt lại mật khẩu.");
-  } catch (error) {
-    console.error("Firebase password reset failed:", error);
-    showAuthError(errorMessage(error));
-  } finally {
-    resetPasswordButton.disabled = false;
   }
 });
 
