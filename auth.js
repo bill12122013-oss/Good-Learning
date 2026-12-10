@@ -1213,7 +1213,6 @@ window.addEventListener("offline", () => {
 });
 
 function showAuthError(message) {
-  authMessage.hidden = true;
   authError.textContent = message;
   authError.hidden = false;
 }
