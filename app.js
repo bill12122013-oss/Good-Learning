@@ -1128,9 +1128,22 @@
     };
     $("#breadcrumbCurrent").textContent = labels[view] || labels.dashboard;
     $(".search-box").hidden = view !== "dashboard" && view !== "assignments";
-    $("#sidebar").classList.remove("mobile-open");
-    $("#mobileMenu").setAttribute("aria-expanded", "false");
+    setMobileMenuOpen(false);
     window.scrollTo(0, 0);
+  }
+
+  function setMobileMenuOpen(isOpen, restoreFocus = false) {
+    const sidebar = $("#sidebar");
+    const menuButton = $("#mobileMenu");
+    sidebar.classList.toggle("mobile-open", isOpen);
+    $("#sidebarBackdrop").hidden = !isOpen;
+    menuButton.setAttribute("aria-expanded", String(isOpen));
+    menuButton.setAttribute("aria-label", isOpen ? "Đóng menu" : "Mở menu");
+    if (isOpen) {
+      $(".nav-item", sidebar).focus();
+    } else if (restoreFocus) {
+      menuButton.focus();
+    }
   }
 
   let lastLocalReminderDate = "";
@@ -1340,9 +1353,9 @@
     if (file) importLocalData(file);
   });
   $("#mobileMenu").addEventListener("click", () => {
-    const isOpen = $("#sidebar").classList.toggle("mobile-open");
-    $("#mobileMenu").setAttribute("aria-expanded", String(isOpen));
+    setMobileMenuOpen(!$("#sidebar").classList.contains("mobile-open"));
   });
+  $("#sidebarBackdrop").addEventListener("click", () => setMobileMenuOpen(false, true));
   $("#taskSearch").addEventListener("input", event => {
     taskSearch = event.currentTarget.value;
     renderTasks($("#taskList"), true);
@@ -1429,6 +1442,11 @@
   });
   document.addEventListener("keydown", event => {
     const modal = $(".modal-backdrop:not([hidden])");
+    if (!modal && event.key === "Escape" && $("#sidebar").classList.contains("mobile-open")) {
+      event.preventDefault();
+      setMobileMenuOpen(false, true);
+      return;
+    }
     if (!modal) return;
     if (event.key === "Escape") {
       event.preventDefault();

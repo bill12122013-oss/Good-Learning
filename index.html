@@ -84,10 +84,11 @@
         <span class="more-dots">···</span>
       </button>
     </aside>
+    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Đóng menu" hidden></button>
 
     <main class="main-area">
       <header class="topbar">
-        <button class="mobile-menu" id="mobileMenu" aria-label="Mở menu" aria-expanded="false">☰</button>
+        <button class="mobile-menu" id="mobileMenu" aria-label="Mở menu" aria-controls="sidebar" aria-expanded="false">☰</button>
         <div class="breadcrumb"><span>Không gian học tập</span><span class="crumb-sep">/</span><strong id="breadcrumbCurrent">Tổng quan</strong></div>
         <label class="search-box" aria-label="Tìm bài tập"><span>⌕</span><input id="taskSearch" type="search" placeholder="Tìm bài tập..."></label>
         <div class="topbar-actions">

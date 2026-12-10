@@ -67,6 +67,7 @@ button { cursor: pointer; }
 .logout-button > span:first-child { font-size: 15px; }
 .logout-button:disabled { cursor: wait; opacity: .6; }
 .sidebar { position: fixed; z-index: 5; top: 0; bottom: 0; left: 0; width: 238px; display: flex; flex-direction: column; padding: 29px 18px 18px; border-right: 1px solid #eeeeF4; background: #fff; }
+.sidebar-backdrop { display: none; }
 .sidebar .brand { margin: 0 0 44px 9px; }
 .workspace-label { margin: 0 0 12px 10px; color: #afb0bd; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
 .side-nav { display: grid; gap: 5px; }
@@ -486,6 +487,7 @@ button { cursor: pointer; }
   .mobile-menu { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; font-size: 17px; }
   .mobile-menu:hover { background: #f2efff; }
   .sidebar.mobile-open { z-index: 6; width: 210px; align-items: stretch; padding: 18px 14px 12px; box-shadow: 8px 0 28px #29204420; }
+  .sidebar-backdrop:not([hidden]) { position: fixed; z-index: 5; inset: 0; display: block; border: 0; background: #26243e66; }
   .sidebar.mobile-open .brand { margin: 0 0 30px 5px; }
   .sidebar.mobile-open .brand > span:last-child { font-size: 17px; }
   .sidebar.mobile-open .workspace-label { display: block; font-size: 12px; }
