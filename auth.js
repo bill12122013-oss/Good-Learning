@@ -917,9 +917,7 @@ function startClassroomHandlers() {
       publishToast("Đã chia sẻ với lớp.");
     } catch (error) {
       reportClassroomError(error, "đăng ảnh hoặc video");
-      status.textContent = error.code === "cloudinary/upload-failed"
-        ? "Chưa đăng ảnh lên được"
-        : "Đăng bài chưa hoàn tất. Hãy thử lại.";
+      status.textContent = "Chưa đăng ảnh lên được";
     } finally {
       button.disabled = false;
     }
