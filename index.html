@@ -188,11 +188,16 @@
       </section>
 
       <section class="page-content secondary-page" id="calendarPage" hidden>
-        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">KẾ HOẠCH HỌC TẬP</span><h1>Lịch học <span>🗓️</span></h1><p class="welcome-subtitle">Chỉ hiển thị những bài học đã được thêm ngày học hoặc hạn nộp.</p></div><button class="button button-primary add-task-button" data-open-task><span>＋</span> Thêm lịch học</button></div>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">KẾ HOẠCH HỌC TẬP</span><h1>Thời khóa biểu <span>🗓️</span></h1><p class="welcome-subtitle">Lên lịch học cố định hằng tuần và theo dõi bài tập có hạn.</p></div><button class="button button-primary" data-open-timetable><span>＋</span> Thêm tiết học</button></div>
+        <section class="panel timetable-panel">
+          <div class="panel-heading"><div><h2>Thời khóa biểu tuần</h2><p>Các tiết học sẽ lặp lại theo ngày đã chọn.</p></div></div>
+          <div class="timetable-grid" id="timetableGrid"></div>
+          <div class="dashboard-empty" id="emptyTimetable"><span>🗓️</span><strong>Chưa có thời khóa biểu</strong><small>Nhập môn học, ngày và giờ để tạo lịch tuần của bạn.</small><button class="button button-soft" data-open-timetable>＋ Thêm tiết học</button></div>
+        </section>
         <section class="panel scheduled-lessons-panel">
-          <div class="panel-heading"><div><h2>Lịch đã lên</h2><p>Các bài tập có ngày học hoặc hạn nộp.</p></div></div>
+          <div class="panel-heading"><div><h2>Bài tập theo ngày</h2><p>Bài tập có ngày học hoặc hạn nộp một lần.</p></div><button class="button button-soft" data-open-task>＋ Thêm bài tập</button></div>
           <div class="scheduled-lessons-list" id="scheduledLessonsList"></div>
-          <div class="dashboard-empty" id="emptySchedule"><span>▦</span><strong>Chưa có lịch học</strong><small>Thêm bài tập và chọn ngày để lịch học xuất hiện ở đây.</small><button class="button button-soft" data-open-task>＋ Thêm lịch học</button></div>
+          <div class="dashboard-empty" id="emptySchedule"><span>▦</span><strong>Chưa có bài tập theo ngày</strong><small>Thêm bài tập rồi chọn ngày học hoặc hạn nộp để hiển thị ở đây.</small><button class="button button-soft" data-open-task>＋ Thêm bài tập</button></div>
         </section>
       </section>
 
@@ -256,7 +261,7 @@
               <textarea class="text-input textarea" id="classroomPostCaption" rows="2" maxlength="500" placeholder="Chia sẻ điều bạn muốn gửi tới lớp..."></textarea>
               <label class="field-label" for="classroomPostMedia">Chọn ảnh hoặc video</label>
               <input class="text-input classroom-media-input" id="classroomPostMedia" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" required>
-              <small class="classroom-media-hint">Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.</small>
+              <small class="classroom-media-hint">Mỗi tài khoản mỗi tháng: tối đa 5 ảnh và 1 video. Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.</small>
               <div id="classroomPostPreview" class="classroom-post-preview" hidden></div>
               <div class="classroom-upload-status" id="classroomPostStatus" role="status" hidden></div>
               <button class="button button-primary" id="classroomPostButton" type="submit">＋ Đăng lên lớp</button>
@@ -315,6 +320,28 @@
       </section>
       <footer class="page-footer"><span>Học Tốt <span class="footer-heart">♥</span> Học nhẹ nhàng, tiến xa hơn.</span><span>Dành cho những ước mơ lớn của bạn.</span></footer>
     </main>
+  </div>
+
+  <div class="modal-backdrop" id="timetableModal" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="timetableModalTitle">
+      <div class="modal-heading"><div><span class="eyebrow">THỜI KHÓA BIỂU HẰNG TUẦN</span><h2 id="timetableModalTitle">Thêm tiết học</h2><p>Chọn ngày và khung giờ học cố định.</p></div><button class="modal-close" data-close-modal aria-label="Đóng">×</button></div>
+      <form id="timetableForm">
+        <input id="timetableId" type="hidden">
+        <label class="field-label" for="timetableSubject">Môn học / hoạt động <span>*</span></label>
+        <input class="text-input" id="timetableSubject" type="text" maxlength="80" placeholder="Ví dụ: Toán, học tiếng Anh..." required>
+        <div class="form-two-col">
+          <div><label class="field-label" for="timetableWeekday">Ngày học</label><select class="text-input" id="timetableWeekday"><option value="1">Thứ 2</option><option value="2">Thứ 3</option><option value="3">Thứ 4</option><option value="4">Thứ 5</option><option value="5">Thứ 6</option><option value="6">Thứ 7</option><option value="0">Chủ nhật</option></select></div>
+          <div><label class="field-label" for="timetableLocation">Phòng / địa điểm</label><input class="text-input" id="timetableLocation" type="text" maxlength="80" placeholder="Không bắt buộc"></div>
+        </div>
+        <div class="form-two-col">
+          <div><label class="field-label" for="timetableStartTime">Bắt đầu</label><input class="text-input" id="timetableStartTime" type="time" required></div>
+          <div><label class="field-label" for="timetableEndTime">Kết thúc</label><input class="text-input" id="timetableEndTime" type="time" required></div>
+        </div>
+        <label class="field-label" for="timetableNote">Ghi chú <span class="optional">(không bắt buộc)</span></label>
+        <input class="text-input" id="timetableNote" type="text" maxlength="120" placeholder="Ví dụ: mang sách bài tập">
+        <div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>Để sau</button><button class="button button-primary" type="submit" id="saveTimetableButton">Thêm vào thời khóa biểu</button></div>
+      </form>
+    </section>
   </div>
 
   <div class="modal-backdrop" id="taskModal" hidden>

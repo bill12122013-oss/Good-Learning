@@ -24,6 +24,55 @@ service cloud.firestore {
         && get(classPath(classId)).data.ownerUid == request.auth.uid;
     }
 
+    function postUsagePath(userId) {
+      return /databases/$(database)/documents/users/$(userId)/postUsage/current;
+    }
+
+    function validPostUsageFields() {
+      return request.resource.data.keys().hasOnly([
+          "year", "month", "imageCount", "videoCount",
+          "lastClassId", "lastPostId", "lastMediaType"
+        ])
+        && request.resource.data.keys().hasAll([
+          "year", "month", "imageCount", "videoCount",
+          "lastClassId", "lastPostId", "lastMediaType"
+        ])
+        && request.resource.data.year is int
+        && request.resource.data.month is int
+        && request.resource.data.month >= 1
+        && request.resource.data.month <= 12
+        && request.resource.data.imageCount is int
+        && request.resource.data.imageCount >= 0
+        && request.resource.data.imageCount <= 5
+        && request.resource.data.videoCount is int
+        && request.resource.data.videoCount >= 0
+        && request.resource.data.videoCount <= 1
+        && request.resource.data.lastClassId is string
+        && request.resource.data.lastPostId is string
+        && request.resource.data.lastMediaType in ["image", "video"];
+    }
+
+    function postUsageReferencesNewPost(userId) {
+      let usage = request.resource.data;
+      let postPath = /databases/$(database)/documents/classes/$(usage.lastClassId)/posts/$(usage.lastPostId);
+      return !exists(postPath)
+        && existsAfter(postPath)
+        && getAfter(postPath).data.authorUid == userId
+        && getAfter(postPath).data.mediaType == usage.lastMediaType
+        && getAfter(postPath).data.usageYear == usage.year
+        && getAfter(postPath).data.usageMonth == usage.month;
+    }
+
+    function postReferencesUsage(classId, postId) {
+      let usagePath = postUsagePath(request.auth.uid);
+      return existsAfter(usagePath)
+        && getAfter(usagePath).data.lastClassId == classId
+        && getAfter(usagePath).data.lastPostId == postId
+        && getAfter(usagePath).data.lastMediaType == request.resource.data.mediaType
+        && getAfter(usagePath).data.year == request.resource.data.usageYear
+        && getAfter(usagePath).data.month == request.resource.data.usageMonth;
+    }
+
     match /users/{userId}/appData/main {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow create, update: if request.auth != null
@@ -36,6 +85,7 @@ service cloud.firestore {
           "profileUpdatedAt",
           "tasks",
           "deletedTasks",
+          "timetable",
           "focusSessions"
         ])
         && request.resource.data.schemaVersion == 1
@@ -45,7 +95,50 @@ service cloud.firestore {
         && request.resource.data.profileUpdatedAt is number
         && request.resource.data.tasks is list
         && request.resource.data.deletedTasks is list
+        && request.resource.data.timetable is list
         && request.resource.data.focusSessions is list;
+      allow delete: if false;
+    }
+
+    match /users/{userId}/postUsage/current {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && validPostUsageFields()
+        && request.resource.data.year == request.time.year()
+        && request.resource.data.month == request.time.month()
+        && ((request.resource.data.lastMediaType == "image"
+              && request.resource.data.imageCount == 1
+              && request.resource.data.videoCount == 0)
+          || (request.resource.data.lastMediaType == "video"
+              && request.resource.data.imageCount == 0
+              && request.resource.data.videoCount == 1))
+        && postUsageReferencesNewPost(userId);
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && validPostUsageFields()
+        && request.resource.data.year == request.time.year()
+        && request.resource.data.month == request.time.month()
+        && (((resource.data.year == request.time.year()
+                && resource.data.month == request.time.month())
+              && ((request.resource.data.lastMediaType == "image"
+                    && request.resource.data.imageCount == resource.data.imageCount + 1
+                    && request.resource.data.videoCount == resource.data.videoCount
+                    && request.resource.data.imageCount <= 5)
+                || (request.resource.data.lastMediaType == "video"
+                    && request.resource.data.imageCount == resource.data.imageCount
+                    && request.resource.data.videoCount == resource.data.videoCount + 1
+                    && request.resource.data.videoCount <= 1)))
+          || ((resource.data.year != request.time.year()
+                || resource.data.month != request.time.month())
+              && ((request.resource.data.lastMediaType == "image"
+                    && request.resource.data.imageCount == 1
+                    && request.resource.data.videoCount == 0)
+                || (request.resource.data.lastMediaType == "video"
+                    && request.resource.data.imageCount == 0
+                    && request.resource.data.videoCount == 1)))
+        )
+        && postUsageReferencesNewPost(userId);
       allow delete: if false;
     }
 
@@ -141,10 +234,12 @@ service cloud.firestore {
         allow read: if isClassMember(classId);
         allow create: if isClassMember(classId)
           && request.resource.data.keys().hasOnly([
-            "authorUid", "authorName", "caption", "mediaType", "mediaUrl", "createdAt"
+            "authorUid", "authorName", "caption", "mediaType", "mediaUrl",
+            "usageYear", "usageMonth", "createdAt"
           ])
           && request.resource.data.keys().hasAll([
-            "authorUid", "authorName", "caption", "mediaType", "mediaUrl", "createdAt"
+            "authorUid", "authorName", "caption", "mediaType", "mediaUrl",
+            "usageYear", "usageMonth", "createdAt"
           ])
           && request.resource.data.authorUid == request.auth.uid
           && request.resource.data.authorName is string
@@ -158,6 +253,9 @@ service cloud.firestore {
           && request.resource.data.mediaUrl.matches(
             "https://res[.]cloudinary[.]com/eamfctnn/(image|video)/upload/.*"
           )
+          && request.resource.data.usageYear == request.time.year()
+          && request.resource.data.usageMonth == request.time.month()
+          && postReferencesUsage(classId, postId)
           && request.resource.data.createdAt is int;
         allow update: if false;
         allow delete: if isClassOwner(classId)

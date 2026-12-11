@@ -125,6 +125,8 @@ function reportClassroomError(error, action) {
     publishToast("Không kết nối được Firestore. Kiểm tra mạng rồi thử lại.", "error");
   } else if (error.code === "cloudinary/upload-failed") {
     publishToast("Chưa đăng ảnh lên được", "error");
+  } else if (error.code === "post-limit-reached") {
+    publishToast(error.message, "error");
   } else {
     publishToast(`Không thể ${action}. Vui lòng thử lại.`, "error");
   }
@@ -833,12 +835,40 @@ function showClassroomPostPreview(file, mediaType) {
   preview.hidden = false;
 }
 
+function classroomPostLimitError(mediaType) {
+  const error = new Error(mediaType === "image"
+    ? "Mỗi tài khoản chỉ được đăng tối đa 5 ảnh mỗi tháng."
+    : "Mỗi tài khoản chỉ được đăng tối đa 1 video mỗi tháng.");
+  error.code = "post-limit-reached";
+  return error;
+}
+
+function currentPostPeriod() {
+  const now = new Date();
+  return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
+}
+
+function isCurrentPostPeriod(usage, period) {
+  return usage && usage.year === period.year && usage.month === period.month;
+}
+
 async function createClassroomPost(classId, caption, file, mediaType, onProgress) {
   const user = latestUser;
   const classroom = classroomData.get(classId);
   if (!user || !classroom) {
     throw new Error("Bạn cần là thành viên lớp mới có thể đăng bài.");
   }
+  const quotaRef = doc(firestore, "users", user.uid, "postUsage", "current");
+  const period = currentPostPeriod();
+  const existingUsage = await getDoc(quotaRef);
+  const usage = existingUsage.exists() && isCurrentPostPeriod(existingUsage.data(), period)
+    ? existingUsage.data()
+    : { imageCount: 0, videoCount: 0 };
+  if ((mediaType === "image" && usage.imageCount >= 5)
+    || (mediaType === "video" && usage.videoCount >= 1)) {
+    throw classroomPostLimitError(mediaType);
+  }
+
   const member = (classroom.members || []).find(item => item.uid === user.uid);
   const postRef = doc(collection(firestore, "classes", classId, "posts"));
   const mediaData = await uploadPostMedia(file, {
@@ -847,13 +877,39 @@ async function createClassroomPost(classId, caption, file, mediaType, onProgress
     authorUid: user.uid,
     onProgress
   });
-  await setDoc(postRef, {
-    authorUid: user.uid,
-    authorName: member ? member.name : window.HocTotApp.getDisplayName(),
-    caption: caption.trim(),
-    mediaUrl: mediaData.url,
-    mediaType: mediaData.resourceType || mediaType,
-    createdAt: Date.now()
+  const uploadedType = mediaData.resourceType;
+  const authorName = member ? member.name : window.HocTotApp.getDisplayName();
+  await runTransaction(firestore, async transaction => {
+    const snapshot = await transaction.get(quotaRef);
+    const currentPeriod = currentPostPeriod();
+    const previousUsage = snapshot.exists() && isCurrentPostPeriod(snapshot.data(), currentPeriod)
+      ? snapshot.data()
+      : { imageCount: 0, videoCount: 0 };
+    if ((uploadedType === "image" && previousUsage.imageCount >= 5)
+      || (uploadedType === "video" && previousUsage.videoCount >= 1)) {
+      throw classroomPostLimitError(uploadedType);
+    }
+
+    const nextUsage = {
+      year: currentPeriod.year,
+      month: currentPeriod.month,
+      imageCount: previousUsage.imageCount + (uploadedType === "image" ? 1 : 0),
+      videoCount: previousUsage.videoCount + (uploadedType === "video" ? 1 : 0),
+      lastClassId: classId,
+      lastPostId: postRef.id,
+      lastMediaType: uploadedType
+    };
+    transaction.set(quotaRef, nextUsage);
+    transaction.set(postRef, {
+      authorUid: user.uid,
+      authorName,
+      caption: caption.trim(),
+      mediaUrl: mediaData.url,
+      mediaType: uploadedType,
+      usageYear: currentPeriod.year,
+      usageMonth: currentPeriod.month,
+      createdAt: Date.now()
+    });
   });
 }
 
@@ -917,7 +973,9 @@ function startClassroomHandlers() {
       publishToast("Đã chia sẻ với lớp.");
     } catch (error) {
       reportClassroomError(error, "đăng ảnh hoặc video");
-      status.textContent = "Chưa đăng ảnh lên được";
+      status.textContent = error.code === "post-limit-reached"
+        ? error.message
+        : "Chưa đăng ảnh lên được";
     } finally {
       button.disabled = false;
     }

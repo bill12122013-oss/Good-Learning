@@ -15,6 +15,15 @@
     { title: "Công nghệ và môn khác", subjects: ["Tin học", "Công nghệ", "Khác"] }
   ];
   const subjectNames = subjectGroups.flatMap(group => group.subjects);
+  const timetableDays = [
+    { value: 1, label: "Thứ 2" },
+    { value: 2, label: "Thứ 3" },
+    { value: 3, label: "Thứ 4" },
+    { value: 4, label: "Thứ 5" },
+    { value: 5, label: "Thứ 6" },
+    { value: 6, label: "Thứ 7" },
+    { value: 0, label: "Chủ nhật" }
+  ];
   const chartColors = ["#7664dc", "#42a47c", "#e7a176", "#66a2c6", "#d1788b", "#a38bd6", "#d0b24f", "#5eaaa5"];
   const subjects = {
     "Tiếng Anh": "subject-english",
@@ -55,6 +64,7 @@
       profileUpdatedAt: 0,
       tasks: [],
       deletedTasks: [],
+      timetable: [],
       focusSessions: [],
       dailyLoginMs: {},
       notifications: false
@@ -80,6 +90,30 @@
     };
   }
 
+  function normalizeTimetableEntry(entry, index) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    const deletedAt = Number.isFinite(entry.deletedAt) ? entry.deletedAt : null;
+    const weekday = Number.isInteger(entry.weekday) ? entry.weekday : -1;
+    const startTime = typeof entry.startTime === "string" ? entry.startTime : "";
+    const endTime = typeof entry.endTime === "string" ? entry.endTime : "";
+    if (deletedAt === null
+      && (weekday < 0 || weekday > 6
+        || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)
+        || !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)
+        || startTime >= endTime)) return null;
+    return {
+      id: typeof entry.id === "string" && entry.id ? entry.id : `timetable-${index}`,
+      subject: typeof entry.subject === "string" ? entry.subject : "",
+      weekday,
+      startTime,
+      endTime,
+      location: typeof entry.location === "string" ? entry.location : "",
+      note: typeof entry.note === "string" ? entry.note : "",
+      updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : Date.now(),
+      ...(deletedAt === null ? {} : { deletedAt })
+    };
+  }
+
   function newLocalId() {
     return window.crypto && typeof window.crypto.randomUUID === "function"
       ? window.crypto.randomUUID()
@@ -99,6 +133,9 @@
     normalized.deletedTasks = Array.isArray(user.deletedTasks)
       ? user.deletedTasks.filter(item => item && typeof item.id === "string" && Number.isFinite(item.deletedAt))
         .map(item => ({ id: item.id, deletedAt: item.deletedAt }))
+      : [];
+    normalized.timetable = Array.isArray(user.timetable)
+      ? user.timetable.map(normalizeTimetableEntry).filter(Boolean)
       : [];
     normalized.focusSessions = Array.isArray(user.focusSessions)
       ? user.focusSessions.filter(session => session && Number.isFinite(session.minutes) && Number.isFinite(session.completedAt))
@@ -125,6 +162,7 @@
       profileUpdatedAt: user.profileUpdatedAt,
       tasks: user.tasks,
       deletedTasks: user.deletedTasks,
+      timetable: user.timetable,
       focusSessions: user.focusSessions
     };
   }
@@ -153,6 +191,17 @@
       })
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 
+    const timetableById = new Map();
+    [...local.timetable, ...remote.timetable].forEach(entry => {
+      const current = timetableById.get(entry.id);
+      if (!current || entry.updatedAt > current.updatedAt
+        || (entry.updatedAt === current.updatedAt && JSON.stringify(entry) > JSON.stringify(current))) {
+        timetableById.set(entry.id, entry);
+      }
+    });
+    const timetable = Array.from(timetableById.values())
+      .sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime));
+
     const sessionsById = new Map();
     [...local.focusSessions, ...remote.focusSessions].forEach(session => {
       const current = sessionsById.get(session.id);
@@ -180,6 +229,7 @@
         : local.createdAt,
       tasks,
       deletedTasks: Array.from(deletedById.values()),
+      timetable,
       focusSessions,
       dailyLoginMs,
       notifications: local.notifications
@@ -197,6 +247,7 @@
         profileUpdatedAt: user.profileUpdatedAt,
         tasks: user.tasks,
         deletedTasks: user.deletedTasks,
+        timetable: user.timetable,
         focusSessions: user.focusSessions,
         dailyLoginMs: user.dailyLoginMs,
         notifications: user.notifications
@@ -224,6 +275,7 @@
         profileUpdatedAt: currentUser.profileUpdatedAt,
         tasks: currentUser.tasks,
         deletedTasks: currentUser.deletedTasks,
+        timetable: currentUser.timetable,
         focusSessions: currentUser.focusSessions,
         dailyLoginMs: currentUser.dailyLoginMs,
         notifications: currentUser.notifications
@@ -372,6 +424,9 @@
           localUser.tasks = (Array.isArray(account.tasks) ? account.tasks : [])
             .map((task, index) => normalizeLocalTask(task, "legacy", index))
             .filter(Boolean);
+          localUser.timetable = Array.isArray(account.timetable)
+            ? account.timetable.map(normalizeTimetableEntry).filter(Boolean)
+            : [];
           localUser.focusSessions = Array.isArray(account.focusSessions)
             ? account.focusSessions.filter(session => session && Number.isFinite(session.minutes) && Number.isFinite(session.completedAt))
               .map(session => ({ minutes: session.minutes, completedAt: session.completedAt }))
@@ -520,6 +575,7 @@
     renderCalendar();
     renderSubjectProgress();
     renderSubjectCatalog();
+    renderTimetable();
     renderScheduledLessons();
     renderWeeklyAnalytics();
     renderRecentActivity();
@@ -694,6 +750,54 @@
       </article>
     `).join("");
     $("#emptySchedule").hidden = scheduled.length > 0;
+  }
+
+  function renderTimetable() {
+    const entries = currentUser.timetable.filter(entry => !Number.isFinite(entry.deletedAt));
+    const dayOrder = new Map(timetableDays.map((day, index) => [day.value, index]));
+    entries.sort((a, b) => dayOrder.get(a.weekday) - dayOrder.get(b.weekday)
+      || a.startTime.localeCompare(b.startTime));
+    $("#timetableGrid").innerHTML = timetableDays.map(day => {
+      const lessons = entries.filter(entry => entry.weekday === day.value);
+      return `
+        <section class="timetable-day">
+          <h3>${day.label}</h3>
+          <div class="timetable-day-lessons">
+            ${lessons.length ? lessons.map(entry => `
+              <article class="timetable-entry">
+                <time class="timetable-time">${escapeHtml(entry.startTime)}–${escapeHtml(entry.endTime)}</time>
+                <div class="timetable-entry-copy">
+                  <strong>${escapeHtml(entry.subject)}</strong>
+                  ${entry.location || entry.note ? `<span>${escapeHtml([entry.location, entry.note].filter(Boolean).join(" · "))}</span>` : ""}
+                </div>
+                <div class="timetable-entry-actions">
+                  <button class="text-button" type="button" data-timetable-edit="${escapeHtml(entry.id)}">Sửa</button>
+                  <button class="text-button timetable-delete" type="button" data-timetable-delete="${escapeHtml(entry.id)}">Xóa</button>
+                </div>
+              </article>
+            `).join("") : `<p class="timetable-day-empty">Chưa có tiết học</p>`}
+          </div>
+        </section>
+      `;
+    }).join("");
+    $("#emptyTimetable").hidden = entries.length > 0;
+  }
+
+  function openTimetableEntry(entry = null) {
+    $("#timetableForm").reset();
+    $("#timetableId").value = entry ? entry.id : "";
+    $("#timetableModalTitle").textContent = entry ? "Chỉnh sửa tiết học" : "Thêm tiết học";
+    $("#saveTimetableButton").textContent = entry ? "Lưu thay đổi" : "Thêm vào thời khóa biểu";
+    if (entry) {
+      $("#timetableSubject").value = entry.subject;
+      $("#timetableWeekday").value = String(entry.weekday);
+      $("#timetableStartTime").value = entry.startTime;
+      $("#timetableEndTime").value = entry.endTime;
+      $("#timetableLocation").value = entry.location;
+      $("#timetableNote").value = entry.note;
+    }
+    openModal("timetableModal");
+    $("#timetableSubject").focus();
   }
 
   function renderWeeklyAnalytics() {
@@ -1371,6 +1475,67 @@
     const task = currentUser.tasks.find(item => item.id === button.dataset.scheduleEdit);
     if (task) openTask(task);
   });
+  $("#timetableGrid").addEventListener("click", event => {
+    const button = event.target.closest("[data-timetable-edit], [data-timetable-delete]");
+    if (!button) return;
+    const entryId = button.dataset.timetableEdit || button.dataset.timetableDelete;
+    const entry = currentUser.timetable.find(item => item.id === entryId && !Number.isFinite(item.deletedAt));
+    if (!entry) return;
+    if (button.dataset.timetableEdit) {
+      openTimetableEntry(entry);
+      return;
+    }
+    if (!window.confirm(`Xóa tiết học “${entry.subject}” khỏi thời khóa biểu?`)) return;
+    const previousTimetable = currentUser.timetable;
+    const deletedAt = Date.now();
+    currentUser.timetable = currentUser.timetable.map(item => item.id === entryId
+      ? { ...item, deletedAt, updatedAt: deletedAt }
+      : item);
+    if (!saveLocalData()) {
+      currentUser.timetable = previousTimetable;
+      return;
+    }
+    renderApp();
+    showToast("Đã xóa tiết học.");
+  });
+  $("#timetableForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const subject = $("#timetableSubject").value.trim();
+    const startTime = $("#timetableStartTime").value;
+    const endTime = $("#timetableEndTime").value;
+    if (!subject) {
+      $("#timetableSubject").focus();
+      return;
+    }
+    if (!startTime || !endTime || startTime >= endTime) {
+      showToast("Giờ kết thúc phải sau giờ bắt đầu.", "error");
+      return;
+    }
+
+    const id = $("#timetableId").value;
+    const updatedAt = Date.now();
+    const entry = {
+      id: id || newLocalId(),
+      subject,
+      weekday: Number($("#timetableWeekday").value),
+      startTime,
+      endTime,
+      location: $("#timetableLocation").value.trim(),
+      note: $("#timetableNote").value.trim(),
+      updatedAt
+    };
+    const previousTimetable = currentUser.timetable;
+    currentUser.timetable = id
+      ? currentUser.timetable.map(item => item.id === id ? entry : item)
+      : [...currentUser.timetable, entry];
+    if (!saveLocalData()) {
+      currentUser.timetable = previousTimetable;
+      return;
+    }
+    closeModal($("#timetableModal"));
+    renderApp();
+    showToast(id ? "Đã cập nhật tiết học." : "Đã thêm tiết học vào thời khóa biểu.");
+  });
 
   $("#avatarInput").addEventListener("change", event => {
     const file = event.target.files && event.target.files[0];
@@ -1414,6 +1579,8 @@
     if (button) {
       if (button.matches("[data-open-task]")) {
         openTask();
+      } else if (button.matches("[data-open-timetable]")) {
+        openTimetableEntry();
       } else if (button.matches("[data-filter]")) {
         setFilter(button.dataset.filter);
       } else if (button.matches(".nav-item")) {
