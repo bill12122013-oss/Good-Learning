@@ -124,7 +124,7 @@ function reportClassroomError(error, action) {
   } else if (error.code === "unavailable" || error.code === "network-request-failed") {
     publishToast("Không kết nối được Firestore. Kiểm tra mạng rồi thử lại.", "error");
   } else if (error.code === "cloudinary/upload-failed") {
-    publishToast(error.message, "error");
+    publishToast("Chưa đăng ảnh lên được", "error");
   } else {
     publishToast(`Không thể ${action}. Vui lòng thử lại.`, "error");
   }
@@ -917,7 +917,9 @@ function startClassroomHandlers() {
       publishToast("Đã chia sẻ với lớp.");
     } catch (error) {
       reportClassroomError(error, "đăng ảnh hoặc video");
-      status.textContent = "Tải lên chưa hoàn tất. Hãy thử lại.";
+      status.textContent = error.code === "cloudinary/upload-failed"
+        ? "Chưa đăng ảnh lên được"
+        : "Đăng bài chưa hoàn tất. Hãy thử lại.";
     } finally {
       button.disabled = false;
     }
