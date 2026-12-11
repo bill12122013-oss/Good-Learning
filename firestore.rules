@@ -141,10 +141,10 @@ service cloud.firestore {
         allow read: if isClassMember(classId);
         allow create: if isClassMember(classId)
           && request.resource.data.keys().hasOnly([
-            "authorUid", "authorName", "caption", "mediaPath", "mediaType", "mediaUrl", "createdAt"
+            "authorUid", "authorName", "caption", "mediaType", "mediaUrl", "createdAt"
           ])
           && request.resource.data.keys().hasAll([
-            "authorUid", "authorName", "caption", "mediaPath", "mediaType", "mediaUrl", "createdAt"
+            "authorUid", "authorName", "caption", "mediaType", "mediaUrl", "createdAt"
           ])
           && request.resource.data.authorUid == request.auth.uid
           && request.resource.data.authorName is string
@@ -152,11 +152,12 @@ service cloud.firestore {
           && request.resource.data.authorName.size() <= 80
           && request.resource.data.caption is string
           && request.resource.data.caption.size() <= 500
-          && request.resource.data.mediaPath
-            == "classes/" + classId + "/posts/" + postId + "/" + request.auth.uid
           && request.resource.data.mediaType in ["image", "video"]
           && request.resource.data.mediaUrl is string
           && request.resource.data.mediaUrl.size() <= 2048
+          && request.resource.data.mediaUrl.matches(
+            "https://res[.]cloudinary[.]com/eamfctnn/(image|video)/upload/.*"
+          )
           && request.resource.data.createdAt is int;
         allow update: if false;
         allow delete: if isClassOwner(classId)

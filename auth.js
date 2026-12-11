@@ -20,19 +20,12 @@ import {
   setDoc,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
-import {
-  deleteObject,
-  getDownloadURL,
-  getStorage,
-  ref as storageRef,
-  uploadBytesResumable
-} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js";
+import { uploadPostMedia } from "./cloudinary.js";
 import firebaseConfig from "./firebase-config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const firestore = getFirestore(firebaseApp);
-const storage = getStorage(firebaseApp);
 const authView = document.querySelector("#authView");
 const appView = document.querySelector("#appView");
 const authFormPanel = document.querySelector("#authFormPanel");
@@ -126,12 +119,12 @@ function publishToast(message, type = "success") {
 
 function reportClassroomError(error, action) {
   console.error(`Classroom ${action} failed:`, error);
-  if (error.code === "permission-denied" || error.code === "storage/unauthorized") {
-    publishToast("Firebase từ chối thao tác. Hãy kiểm tra Firestore Rules và Storage Rules theo hướng dẫn trong README.", "error");
-  } else if (error.code === "storage/bucket-not-found") {
-    publishToast("Firebase Storage chưa được tạo. Hãy tạo bucket và publish Storage Rules theo hướng dẫn trong README.", "error");
+  if (error.code === "permission-denied") {
+    publishToast("Firestore từ chối thao tác. Hãy kiểm tra Firestore Rules theo hướng dẫn trong README.", "error");
   } else if (error.code === "unavailable" || error.code === "network-request-failed") {
     publishToast("Không kết nối được Firestore. Kiểm tra mạng rồi thử lại.", "error");
+  } else if (error.code === "cloudinary/upload-failed") {
+    publishToast(error.message, "error");
   } else {
     publishToast(`Không thể ${action}. Vui lòng thử lại.`, "error");
   }
@@ -714,12 +707,6 @@ async function deleteClassroom(classId) {
   }
 
   const posts = await getDocs(collection(firestore, "classes", classId, "posts"));
-  for (const post of posts.docs) {
-    const mediaPath = post.data().mediaPath;
-    if (typeof mediaPath === "string" && mediaPath) {
-      await deleteClassroomMedia(mediaPath);
-    }
-  }
   for (let index = 0; index < posts.docs.length; index += 400) {
     const batch = writeBatch(firestore);
     posts.docs.slice(index, index + 400).forEach(post => batch.delete(post.ref));
@@ -854,35 +841,20 @@ async function createClassroomPost(classId, caption, file, mediaType, onProgress
   }
   const member = (classroom.members || []).find(item => item.uid === user.uid);
   const postRef = doc(collection(firestore, "classes", classId, "posts"));
-  const mediaPath = `classes/${classId}/posts/${postRef.id}/${user.uid}`;
-  const upload = uploadBytesResumable(storageRef(storage, mediaPath), file, {
-    contentType: file.type,
-    customMetadata: { uploadedBy: user.uid }
+  const mediaData = await uploadPostMedia(file, {
+    classId,
+    postId: postRef.id,
+    authorUid: user.uid,
+    onProgress
   });
-  const uploaded = await new Promise((resolve, reject) => {
-    upload.on("state_changed", snapshot => {
-      onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
-    }, reject, () => resolve(upload.snapshot));
+  await setDoc(postRef, {
+    authorUid: user.uid,
+    authorName: member ? member.name : window.HocTotApp.getDisplayName(),
+    caption: caption.trim(),
+    mediaUrl: mediaData.url,
+    mediaType: mediaData.resourceType || mediaType,
+    createdAt: Date.now()
   });
-  const mediaUrl = await getDownloadURL(uploaded.ref);
-  try {
-    await setDoc(postRef, {
-      authorUid: user.uid,
-      authorName: member ? member.name : window.HocTotApp.getDisplayName(),
-      caption: caption.trim(),
-      mediaPath,
-      mediaType,
-      mediaUrl,
-      createdAt: Date.now()
-    });
-  } catch (error) {
-    try {
-      await deleteObject(uploaded.ref);
-    } catch (cleanupError) {
-      console.error("Could not clean up an unposted classroom media file:", cleanupError);
-    }
-    throw error;
-  }
 }
 
 async function deleteClassroomPost(classId, postId) {
@@ -892,19 +864,8 @@ async function deleteClassroomPost(classId, postId) {
     || (post.authorUid !== latestUser.uid && classroom.ownerUid !== latestUser.uid)) {
     throw new Error("Only the post author or classroom owner can delete this post.");
   }
-  if (typeof post.mediaPath === "string" && post.mediaPath) {
-    await deleteClassroomMedia(post.mediaPath);
-  }
   await deleteDoc(doc(firestore, "classes", classId, "posts", postId));
   publishToast("Đã xóa bài chia sẻ.");
-}
-
-async function deleteClassroomMedia(mediaPath) {
-  try {
-    await deleteObject(storageRef(storage, mediaPath));
-  } catch (error) {
-    if (error.code !== "storage/object-not-found") throw error;
-  }
 }
 
 function startClassroomHandlers() {
