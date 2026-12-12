@@ -9,7 +9,8 @@
   const THREE_DAYS_MS = 3 * DAY_MS;
   const FREE_PRO_EMAILS = new Set(["bill12122013@gmail.com"]);
   const FREE_PLAN_LIMITS = Object.freeze({ images: 5, videos: 1, classrooms: 5 });
-  const PRO_PLAN_LIMITS = Object.freeze({ images: 30, videos: 5, classrooms: 8 });
+  const PRO_PLAN_LIMITS = Object.freeze({ images: 30, videos: 5, classrooms: Infinity });
+  const BUSINESS_PLAN_LIMITS = Object.freeze({ images: Infinity, videos: 15, classrooms: Infinity });
   const BACKUP_FORMAT = "hoctot-backup";
   const BACKUP_VERSION = 1;
   const subjectGroups = [
@@ -45,7 +46,7 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const appView = $("#appView");
   let currentUser = null;
-  let currentAccountIsPro = false;
+  let currentAccountPlan = "free";
   let currentLocalDataKey = LOCAL_DATA_KEY;
   let currentFilter = "all";
   let taskSearch = "";
@@ -75,9 +76,29 @@
     };
   }
 
+  function getAccountPlan(account) {
+    if (account && ["free", "pro", "business"].includes(account.plan)) return account.plan;
+    if (account && typeof account.email === "string"
+      && FREE_PRO_EMAILS.has(account.email.trim().toLowerCase())) {
+      return "pro";
+    }
+    return "free";
+  }
+
   function hasProAccess(account) {
-    return Boolean(account && typeof account.email === "string"
-      && FREE_PRO_EMAILS.has(account.email.trim().toLowerCase()));
+    return getAccountPlan(account) !== "free";
+  }
+
+  function getPlanLimits(account) {
+    const plan = getAccountPlan(account);
+    if (plan === "business") return BUSINESS_PLAN_LIMITS;
+    return plan === "pro" ? PRO_PLAN_LIMITS : FREE_PLAN_LIMITS;
+  }
+
+  function setAccountPlan(plan) {
+    if (!["free", "pro", "business"].includes(plan)) return;
+    currentAccountPlan = plan;
+    renderApp();
   }
 
   function normalizeLocalTask(task, idPrefix, index) {
@@ -533,6 +554,8 @@
 
   function renderApp() {
     if (!currentUser) return;
+    const canSwitchPlans = currentUser.email.trim().toLowerCase() === "bill12122013@gmail.com";
+    const currentPlanName = currentAccountPlan === "business" ? "Business" : currentAccountPlan === "pro" ? "Pro" : "Miễn phí";
     const tasks = currentUser.tasks;
     const done = tasks.filter(task => task.done).length;
     const active = tasks.filter(task => !task.done);
@@ -558,23 +581,45 @@
       : `${(focusedMinutes / 60).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giờ`;
     $("#navTaskCount").textContent = active.length;
     $("#sidebarName").textContent = currentUser.name;
-    $("#sidebarPlan").textContent = currentAccountIsPro ? "Pro · Tặng riêng" : "Miễn phí";
+    $("#sidebarPlan").textContent = canSwitchPlans ? `${currentPlanName} · Tặng riêng` : currentPlanName;
     $("#profileName").textContent = currentUser.name;
     $("#profileEmail").textContent = currentUser.email || "Tài khoản Firebase";
+    $("#profileUserId").textContent = currentUser.id || "—";
     $("#infoEmail").textContent = "Đồng bộ riêng qua Firebase";
     $("#profileDone").textContent = `${done} bài`;
-    $("#profilePlanBadge").textContent = currentAccountIsPro ? "HỌC TỐT PRO · TẶNG RIÊNG" : "GÓI HIỆN TẠI: MIỄN PHÍ";
-    $("#infoPlan").textContent = currentAccountIsPro ? "Học Tốt Pro · Quyền truy cập miễn phí" : "Tất cả công cụ đều miễn phí";
-    $("#profileProDescription").textContent = currentAccountIsPro
-      ? "Tài khoản của bạn được tặng Pro: tối đa 8 lớp, 30 ảnh và 5 video mỗi tháng."
-      : "Tạo tối đa 8 lớp, đăng 30 ảnh và 5 video mỗi tháng.";
-    $("#profileProPrice").hidden = currentAccountIsPro;
-    $("#upgradeProButtonLabel").textContent = currentAccountIsPro ? "Đã kích hoạt Pro" : "Nâng cấp lên Pro";
-    $("#upgradeProButton").disabled = currentAccountIsPro;
-    $("#upgradeProArrow").hidden = currentAccountIsPro;
-    $("#profileProNote").textContent = currentAccountIsPro
-      ? "Quyền Pro miễn phí được áp dụng riêng cho tài khoản này."
-      : "Thanh toán gói Pro hiện chưa khả dụng.";
+    $("#profilePlanBadge").textContent = canSwitchPlans
+      ? `${currentPlanName.toUpperCase()} · TẶNG RIÊNG`
+      : currentAccountPlan === "business"
+        ? "HỌC TỐT BUSINESS"
+        : currentAccountPlan === "pro"
+          ? "HỌC TỐT PRO"
+          : "GÓI HIỆN TẠI: MIỄN PHÍ";
+    $("#infoPlan").textContent = currentAccountPlan === "business"
+      ? "Học Tốt Business"
+      : currentAccountPlan === "pro"
+        ? (canSwitchPlans ? "Học Tốt Pro · Quyền truy cập miễn phí" : "Học Tốt Pro")
+        : "Gói miễn phí";
+    $("#profilePlanStatus").textContent = canSwitchPlans
+      ? `Tài khoản này đang dùng ${currentPlanName} và được chuyển miễn phí giữa ba gói.`
+      : `Bạn đang dùng gói ${currentPlanName}.`;
+    $("#profilePlanNote").textContent = canSwitchPlans
+      ? "Email bill12122013@gmail.com có thể chuyển đổi giữa các gói miễn phí; không phát sinh thanh toán."
+      : "Giá và quyền lợi được hiển thị trước; thanh toán trực tuyến chưa khả dụng trong ứng dụng.";
+    [["free", "#selectFreePlanButton"], ["pro", "#selectProPlanButton"], ["business", "#selectBusinessPlanButton"]]
+      .forEach(([plan, selector]) => {
+        const button = $(selector);
+        button.hidden = !canSwitchPlans;
+        button.disabled = currentAccountPlan === plan;
+        button.textContent = currentAccountPlan === plan
+          ? `Đang dùng ${plan === "free" ? "Miễn phí" : plan === "pro" ? "Pro" : "Business"}`
+          : `Chuyển sang ${plan === "free" ? "Miễn phí" : plan === "pro" ? "Pro" : "Business"}`;
+      });
+    $("#buyProButton").hidden = canSwitchPlans;
+    $("#buyProButton").textContent = currentAccountPlan === "pro" ? "Đang dùng Pro" : "Mua Pro · 49.000đ/tháng";
+    $("#buyProButton").disabled = currentAccountPlan === "pro";
+    $("#buyBusinessButton").hidden = canSwitchPlans;
+    $("#buyBusinessButton").textContent = currentAccountPlan === "business" ? "Đang dùng Business" : "Mua Business · 79.000đ/tháng";
+    $("#buyBusinessButton").disabled = currentAccountPlan === "business";
     $("#memberSince").textContent = formatDate(currentUser.createdAt, { month: "short", year: "numeric" });
     const notificationsEnabled = currentUser.notifications && "Notification" in window && Notification.permission === "granted";
     $("#notificationStatus").textContent = notificationsEnabled ? "Đang bật trên trình duyệt" : "Chưa bật thông báo";
@@ -674,9 +719,11 @@
   }
 
   function renderProTools() {
-    $("#proAccessBadge").textContent = currentAccountIsPro
-      ? "HỌC TỐT PRO · TẶNG RIÊNG"
-      : "TẤT CẢ CÔNG CỤ · MIỄN PHÍ";
+    $("#proAccessBadge").textContent = currentAccountPlan === "business"
+      ? "HỌC TỐT BUSINESS"
+      : currentAccountPlan === "pro"
+        ? "HỌC TỐT PRO"
+        : "TẤT CẢ CÔNG CỤ · MIỄN PHÍ";
 
     const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const weeklyTasks = currentUser.tasks.filter(task => task.doneAt && task.doneAt >= weekStart).length;
@@ -1473,8 +1520,23 @@
   $("#notificationButton").addEventListener("click", enableNotifications);
   $("#exportDataButton").addEventListener("click", exportLocalData);
   $("#importDataButton").addEventListener("click", () => $("#importDataInput").click());
-  $("#upgradeProButton").addEventListener("click", () => {
-    showToast("Thanh toán gói Pro hiện chưa khả dụng.", "error");
+  $("#buyProButton").addEventListener("click", () => {
+    showToast("Thanh toán gói Pro chưa khả dụng trong ứng dụng.", "error");
+  });
+  $("#buyBusinessButton").addEventListener("click", () => {
+    showToast("Thanh toán gói Business chưa khả dụng trong ứng dụng.", "error");
+  });
+  $("#copyUserIdButton").addEventListener("click", async () => {
+    const userId = currentUser && currentUser.id;
+    if (!userId) return;
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard API is unavailable.");
+      await navigator.clipboard.writeText(userId);
+      showToast("Đã sao chép ID tài khoản.");
+    } catch (error) {
+      console.error("Could not copy account ID:", error);
+      showToast("Không thể tự sao chép ID. Hãy chọn và sao chép ID trong hồ sơ.", "error");
+    }
   });
   $("#importDataInput").addEventListener("change", event => {
     const file = event.currentTarget.files && event.currentTarget.files[0];
@@ -1679,8 +1741,9 @@
     if (currentUser) stopLoginTracking();
     if (loginTrackingInterval) window.clearInterval(loginTrackingInterval);
     if (notificationInterval) window.clearInterval(notificationInterval);
-    currentAccountIsPro = hasProAccess(firebaseAccount);
+    currentAccountPlan = getAccountPlan(firebaseAccount);
     currentUser = readLocalUser(firebaseAccount);
+    currentUser.id = firebaseAccount.uid;
     if (!currentUser.email) currentUser.email = firebaseAccount.email || "";
     appView.hidden = false;
     loginTrackingStartedAt = document.hidden ? 0 : Date.now();
@@ -1703,7 +1766,7 @@
     focusTimerDeadline = 0;
     focusTimerRemaining = POMODORO_SECONDS;
     currentUser = null;
-    currentAccountIsPro = false;
+    currentAccountPlan = "free";
     currentLocalDataKey = LOCAL_DATA_KEY;
   }
 
@@ -1735,11 +1798,48 @@
       showToast(detail.message, detail.type === "error" ? "error" : "success");
     }
   });
+  window.addEventListener("hoctot:post-limit", event => {
+    const detail = event.detail;
+    if (!detail || !["free", "pro", "business"].includes(detail.plan)
+      || !["image", "video"].includes(detail.mediaType)) return;
+
+    const mediaName = detail.mediaType === "image" ? "ảnh" : "video";
+    const isBusiness = detail.plan === "business";
+    const upgradePlan = detail.plan === "free" ? "Pro" : "Business";
+    $("#postLimitModalTitle").textContent = isBusiness ? "Đã hết lượt đăng" : "Bạn muốn nâng cấp gói?";
+    $("#postLimitModalMessage").textContent = isBusiness
+      ? `Bạn đã dùng hết lượt đăng ${mediaName} của gói Business trong tháng này.`
+      : `Bạn đã dùng hết lượt đăng ${mediaName} của gói ${detail.plan === "free" ? "Miễn phí" : "Pro"} trong tháng này. Nâng cấp lên ${upgradePlan} để có hạn mức cao hơn.`;
+    $("#postLimitViewPlanButton").hidden = isBusiness;
+    $("#postLimitViewPlanButton").textContent = `Xem gói ${upgradePlan}`;
+    $("#postLimitViewPlanButton").dataset.plan = upgradePlan.toLowerCase();
+    openModal("postLimitModal");
+  });
+  window.addEventListener("hoctot:plan-expired", event => {
+    const detail = event.detail;
+    if (!detail || !["pro", "business"].includes(detail.plan)) return;
+    const planName = detail.plan === "pro" ? "Pro" : "Business";
+    $("#postLimitModalTitle").textContent = `Gói ${planName} đã hết hạn`;
+    $("#postLimitModalMessage").textContent =
+      `Gói ${planName} đã hết hạn sau 30 ngày và tài khoản đã chuyển về Miễn phí. Bạn có muốn mua lại không?`;
+    $("#postLimitViewPlanButton").hidden = false;
+    $("#postLimitViewPlanButton").textContent = `Xem gói ${planName}`;
+    $("#postLimitViewPlanButton").dataset.plan = detail.plan;
+    openModal("postLimitModal");
+  });
+  $("#postLimitViewPlanButton").addEventListener("click", event => {
+    const planButtonId = event.currentTarget.dataset.plan === "business" ? "buyBusinessButton" : "buyProButton";
+    closeModal($("#postLimitModal"));
+    navigate("profile");
+    const planButton = $(`#${planButtonId}`);
+    if (!planButton.hidden) planButton.focus();
+  });
   window.HocTotApp = {
     start: initializeLocalApp,
     stop: stopLocalApp,
     hasProAccess,
-    getPlanLimits: account => hasProAccess(account) ? PRO_PLAN_LIMITS : FREE_PLAN_LIMITS,
+    getPlanLimits,
+    setPlan: setAccountPlan,
     getDisplayName: () => currentUser ? currentUser.name : "Bạn học",
     getCloudData: () => cloudDataFor(currentUser),
     mergeCloudData,

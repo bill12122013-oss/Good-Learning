@@ -20,6 +20,7 @@ import {
   query,
   runTransaction,
   setDoc,
+  updateDoc,
   where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
@@ -37,6 +38,10 @@ const authError = document.querySelector("#authError");
 const googleSignInButton = document.querySelector("#googleSignInButton");
 const logoutButton = document.querySelector("#logoutButton");
 let latestUser = null;
+let latestPlan = "free";
+let planUnsubscribe = null;
+let planSyncUid = null;
+let planExpiryTimer = null;
 let appReady = Boolean(window.HocTotApp);
 let cloudUnsubscribe = null;
 let cloudSyncUid = null;
@@ -60,6 +65,9 @@ const classroomSubmissionData = new Map();
 const classroomPosts = new Map();
 let classroomPostsUnsubscribe = null;
 let classroomPostPreviewUrl = "";
+let friendshipUnsubscribe = null;
+let friendshipSyncUid = null;
+const friendships = new Map();
 
 function publishSyncStatus(state, message) {
   window.dispatchEvent(new CustomEvent("hoctot:sync-status", { detail: { state, message } }));
@@ -129,12 +137,384 @@ function reportClassroomError(error, action) {
   } else if (error.code === "cloudinary/upload-failed") {
     publishToast("Chưa đăng ảnh lên được", "error");
   } else if (error.code === "post-limit-reached") {
-    publishToast(error.message, "error");
+    window.dispatchEvent(new CustomEvent("hoctot:post-limit", {
+      detail: { plan: error.plan, mediaType: error.mediaType }
+    }));
   } else if (error.code === "class-limit-reached") {
     publishToast(error.message, "error");
   } else {
     publishToast(`Không thể ${action}. Vui lòng thử lại.`, "error");
   }
+}
+
+function reportFriendError(error, action) {
+  console.error(`Friend ${action} failed:`, error);
+  if (["invalid-friend-id", "friend-not-found", "already-friends", "request-already-sent", "request-already-received"].includes(error.code)) {
+    publishToast(error.message, "error");
+  } else if (error.code === "permission-denied") {
+    publishToast("Firestore từ chối thao tác. Hãy publish Firestore Rules mới theo hướng dẫn trong README.", "error");
+  } else if (error.code === "unavailable" || error.code === "network-request-failed") {
+    publishToast("Không kết nối được Firestore. Kiểm tra mạng rồi thử lại.", "error");
+  } else {
+    publishToast(`Không thể ${action}. Vui lòng kiểm tra ID và thử lại.`, "error");
+  }
+}
+
+function giftPlanRef(uid) {
+  return doc(firestore, "users", uid, "plan", "current");
+}
+
+function isGiftPlanAccount(user) {
+  return Boolean(user && typeof user.email === "string"
+    && user.email.trim().toLowerCase() === "bill12122013@gmail.com");
+}
+
+function stopPlanSync() {
+  planSyncUid = null;
+  if (planUnsubscribe) planUnsubscribe();
+  planUnsubscribe = null;
+  if (planExpiryTimer) window.clearTimeout(planExpiryTimer);
+  planExpiryTimer = null;
+}
+
+function notifyPlanExpired(uid, plan, expiresAt) {
+  const noticeKey = `hoctot.plan-expired.v1.${uid}.${expiresAt}`;
+  try {
+    if (localStorage.getItem(noticeKey) === "shown") return;
+    localStorage.setItem(noticeKey, "shown");
+  } catch (error) {
+    console.error("Could not save the plan-expiration notice state:", error);
+  }
+  window.dispatchEvent(new CustomEvent("hoctot:plan-expired", { detail: { plan } }));
+}
+
+function schedulePlanExpiration(user, plan, expiresAt) {
+  if (!["pro", "business"].includes(plan) || !Number.isSafeInteger(expiresAt)) return;
+  const delay = Math.max(0, expiresAt - Date.now());
+  planExpiryTimer = window.setTimeout(() => {
+    if (latestUser !== user || latestPlan !== plan) return;
+    if (Date.now() < expiresAt) {
+      schedulePlanExpiration(user, plan, expiresAt);
+      return;
+    }
+    latestPlan = "free";
+    window.HocTotApp.setPlan("free");
+    updatePlanLimitHints();
+    notifyPlanExpired(user.uid, plan, expiresAt);
+  }, Math.min(delay, 2147483647));
+}
+
+function startGiftPlanSync(uid) {
+  stopPlanSync();
+  planSyncUid = uid;
+  planUnsubscribe = onSnapshot(giftPlanRef(uid), snapshot => {
+    if (planSyncUid !== uid) return;
+    if (!snapshot.exists()) {
+      if (latestPlan !== "pro") {
+        latestPlan = "pro";
+        window.HocTotApp.setPlan("pro");
+        updatePlanLimitHints();
+      }
+      return;
+    }
+    if (!isValidPlan(snapshot.data().plan)) {
+      reportPlanError(new Error("The stored gift-account plan is invalid."));
+      return;
+    }
+    const plan = snapshot.data().plan;
+    cacheGiftPlan(uid, plan);
+    if (plan !== latestPlan) {
+      latestPlan = plan;
+      window.HocTotApp.setPlan(plan);
+      updatePlanLimitHints();
+    }
+  }, reportPlanError);
+}
+
+function reportPlanError(error) {
+  console.error("Plan selection failed:", error);
+  if (error.code === "permission-denied") {
+    publishToast("Firestore từ chối đổi gói. Hãy publish Firestore Rules mới theo hướng dẫn trong README.", "error");
+  } else if (error.code === "unavailable" || error.code === "network-request-failed") {
+    publishToast("Không kết nối được Firestore. Gói chưa được thay đổi; hãy thử lại.", "error");
+  } else {
+    publishToast("Không thể cập nhật gói tài khoản. Hãy thử lại.", "error");
+  }
+}
+
+function isValidPlan(plan) {
+  return ["free", "pro", "business"].includes(plan);
+}
+
+function cachedGiftPlan(uid) {
+  try {
+    const plan = localStorage.getItem(`hoctot.plan.v1.${uid}`);
+    return isValidPlan(plan) ? plan : null;
+  } catch (error) {
+    console.error("Could not read the cached gift-account plan:", error);
+    return null;
+  }
+}
+
+function cacheGiftPlan(uid, plan) {
+  try {
+    localStorage.setItem(`hoctot.plan.v1.${uid}`, plan);
+  } catch (error) {
+    console.error("Could not cache the gift-account plan:", error);
+  }
+}
+
+function updatePlanLimitHints() {
+  if (!latestUser || !window.HocTotApp) return;
+  const limits = window.HocTotApp.getPlanLimits({ email: latestUser.email, plan: latestPlan });
+  const imageLimit = Number.isFinite(limits.images) ? limits.images : "không giới hạn";
+  const videoLimit = Number.isFinite(limits.videos) ? limits.videos : "không giới hạn";
+  const classroomLimit = Number.isFinite(limits.classrooms) ? limits.classrooms : "không giới hạn";
+  document.querySelector("#classroomPostLimitHint").textContent =
+    `Mỗi tài khoản mỗi tháng: tối đa ${imageLimit} ảnh và ${videoLimit} video. Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.`;
+  document.querySelector("#classroomLimitHint").textContent =
+    `Gói hiện tại cho phép tạo ${classroomLimit === "không giới hạn" ? "lớp không giới hạn" : `tối đa ${classroomLimit} lớp`}.`;
+}
+
+async function changeGiftPlan(plan, button) {
+  if (!isGiftPlanAccount(latestUser) || !isValidPlan(plan)) return;
+  if (plan === latestPlan) return;
+  button.disabled = true;
+  try {
+    await setDoc(giftPlanRef(latestUser.uid), { plan, updatedAt: Date.now() });
+    cacheGiftPlan(latestUser.uid, plan);
+    publishToast(`Đã chuyển sang gói ${plan === "free" ? "Miễn phí" : plan === "pro" ? "Pro" : "Business"} miễn phí.`);
+  } catch (error) {
+    reportPlanError(error);
+  } finally {
+    button.disabled = latestPlan === plan;
+  }
+}
+
+function publicProfileRef(uid) {
+  return doc(firestore, "publicProfiles", uid);
+}
+
+function friendshipRef(firstUid, secondUid) {
+  const [first, second] = [firstUid, secondUid].sort();
+  return doc(firestore, "friendships", `${first}_${second}`);
+}
+
+async function syncPublicProfile(uid) {
+  const profileRef = publicProfileRef(uid);
+  const name = window.HocTotApp.getDisplayName();
+  const snapshot = await getDoc(profileRef);
+  if (!snapshot.exists() || snapshot.data().name !== name) {
+    await setDoc(profileRef, { uid, name });
+  }
+}
+
+function stopFriendSync() {
+  friendshipSyncUid = null;
+  if (friendshipUnsubscribe) friendshipUnsubscribe();
+  friendshipUnsubscribe = null;
+  friendships.clear();
+  renderFriendships("");
+}
+
+function renderFriendshipRows(container, entries, uid, kind) {
+  container.replaceChildren();
+  entries.forEach(({ id, data }) => {
+    const otherUid = data.senderUid === uid ? data.receiverUid : data.senderUid;
+    const otherName = data.senderUid === uid ? data.receiverName : data.senderName;
+    const row = makeElement("li", "friend-row");
+    const copy = makeElement("span", "friend-row-copy");
+    copy.append(
+      makeElement("strong", "", otherName || "Bạn học"),
+      makeElement("small", "", otherUid)
+    );
+    row.append(copy);
+    const action = makeElement("button", "button button-soft friend-action");
+    action.type = "button";
+    action.dataset.friendshipId = id;
+    if (kind === "incoming") {
+      action.dataset.friendshipAction = "accept";
+      action.textContent = "Chấp nhận";
+      row.append(action);
+      const decline = makeElement("button", "button button-ghost friend-action", "Từ chối");
+      decline.type = "button";
+      decline.dataset.friendshipId = id;
+      decline.dataset.friendshipAction = "remove";
+      row.append(decline);
+    } else {
+      action.dataset.friendshipAction = "remove";
+      action.textContent = kind === "outgoing" ? "Hủy lời mời" : "Hủy kết bạn";
+      row.append(action);
+    }
+    container.append(row);
+  });
+}
+
+function renderFriendships(uid) {
+  const incomingList = document.querySelector("#incomingFriendRequests");
+  const outgoingList = document.querySelector("#outgoingFriendRequests");
+  const friendList = document.querySelector("#friendList");
+  if (!incomingList || !outgoingList || !friendList) return;
+  const records = Array.from(friendships, ([id, data]) => ({ id, data }));
+  const incoming = records.filter(({ data }) => data.status === "pending" && data.receiverUid === uid);
+  const outgoing = records.filter(({ data }) => data.status === "pending" && data.senderUid === uid);
+  const connected = records.filter(({ data }) => data.status === "accepted");
+  renderFriendshipRows(incomingList, incoming, uid, "incoming");
+  renderFriendshipRows(outgoingList, outgoing, uid, "outgoing");
+  renderFriendshipRows(friendList, connected, uid, "friends");
+  document.querySelector("#emptyIncomingFriendRequests").hidden = incoming.length > 0;
+  document.querySelector("#emptyOutgoingFriendRequests").hidden = outgoing.length > 0;
+  document.querySelector("#emptyFriendList").hidden = connected.length > 0;
+}
+
+function startFriendSync(uid) {
+  stopFriendSync();
+  friendshipSyncUid = uid;
+  friendshipUnsubscribe = onSnapshot(
+    query(collection(firestore, "friendships"), where("memberUids", "array-contains", uid)),
+    snapshot => {
+      if (friendshipSyncUid !== uid) return;
+      friendships.clear();
+      snapshot.docs.forEach(item => friendships.set(item.id, item.data()));
+      renderFriendships(uid);
+    },
+    error => reportFriendError(error, "tải danh sách bạn bè")
+  );
+}
+
+async function requestFriendship(targetUid) {
+  const user = latestUser;
+  if (!user || !targetUid || targetUid === user.uid) {
+    const error = new Error("Hãy nhập ID của một tài khoản khác.");
+    error.code = "invalid-friend-id";
+    throw error;
+  }
+  const targetRef = publicProfileRef(targetUid);
+  const targetSnapshot = await getDoc(targetRef);
+  if (!targetSnapshot.exists()) {
+    const error = new Error("Không tìm thấy tài khoản với ID này.");
+    error.code = "friend-not-found";
+    throw error;
+  }
+  await syncPublicProfile(user.uid);
+  const ref = friendshipRef(user.uid, targetUid);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    const data = existing.data();
+    if (data.status === "accepted") {
+      const error = new Error("Hai bạn đã là bạn bè.");
+      error.code = "already-friends";
+      throw error;
+    }
+    if (data.status === "pending" && data.senderUid === user.uid) {
+      const error = new Error("Bạn đã gửi lời mời cho tài khoản này.");
+      error.code = "request-already-sent";
+      throw error;
+    }
+    if (data.status === "pending") {
+      const error = new Error("Tài khoản này đã gửi lời mời cho bạn. Hãy chấp nhận trong danh sách lời mời.");
+      error.code = "request-already-received";
+      throw error;
+    }
+  }
+  const ownProfile = await getDoc(publicProfileRef(user.uid));
+  if (!ownProfile.exists()) {
+    const error = new Error("Không tìm thấy hồ sơ tài khoản của bạn.");
+    error.code = "own-profile-not-found";
+    throw error;
+  }
+  await setDoc(ref, {
+    senderUid: user.uid,
+    receiverUid: targetUid,
+    senderName: ownProfile.data().name,
+    receiverName: targetSnapshot.data().name,
+    memberUids: [user.uid, targetUid].sort(),
+    status: "pending",
+    createdAt: Date.now()
+  });
+}
+
+async function handleFriendshipAction(event) {
+  const button = event.target.closest("[data-friendship-action]");
+  if (!button) return;
+  const data = friendships.get(button.dataset.friendshipId);
+  if (!data || !latestUser) return;
+  button.disabled = true;
+  try {
+    if (button.dataset.friendshipAction === "accept") {
+      await updateDoc(doc(firestore, "friendships", button.dataset.friendshipId), {
+        status: "accepted",
+        updatedAt: Date.now()
+      });
+      publishToast(`Bạn và ${data.senderName || "bạn học"} đã kết bạn.`);
+    } else {
+      await deleteDoc(doc(firestore, "friendships", button.dataset.friendshipId));
+      publishToast(data.status === "accepted" ? "Đã hủy kết bạn." : "Đã xóa lời mời kết bạn.");
+    }
+  } catch (error) {
+    reportFriendError(error, "cập nhật lời mời kết bạn");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function startFriendHandlers() {
+  document.querySelector("#friendRequestForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const input = document.querySelector("#friendIdInput");
+    const button = document.querySelector("#friendRequestButton");
+    const targetUid = input.value.trim();
+    if (!targetUid) return;
+    button.disabled = true;
+    try {
+      await requestFriendship(targetUid);
+      input.value = "";
+      publishToast("Đã gửi lời mời kết bạn.");
+    } catch (error) {
+      reportFriendError(error, error.message || "gửi lời mời kết bạn");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.querySelector("#profileFriendsPanel").addEventListener("click", handleFriendshipAction);
+  document.querySelector("#classroomList").addEventListener("click", async event => {
+    const button = event.target.closest("[data-friend-uid]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await requestFriendship(button.dataset.friendUid);
+      publishToast("Đã gửi lời mời kết bạn.");
+    } catch (error) {
+      reportFriendError(error, error.message || "gửi lời mời kết bạn");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.querySelector("#classroomDetailMembers").addEventListener("click", async event => {
+    const button = event.target.closest("[data-friend-uid]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await requestFriendship(button.dataset.friendUid);
+      publishToast("Đã gửi lời mời kết bạn.");
+    } catch (error) {
+      reportFriendError(error, error.message || "gửi lời mời kết bạn");
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function startPlanHandlers() {
+  [
+    ["free", "#selectFreePlanButton"],
+    ["pro", "#selectProPlanButton"],
+    ["business", "#selectBusinessPlanButton"]
+  ].forEach(([plan, selector]) => {
+    document.querySelector(selector).addEventListener("click", event => {
+      changeGiftPlan(plan, event.currentTarget);
+    });
+  });
 }
 
 function classroomRef(classId) {
@@ -291,6 +671,12 @@ function renderClassrooms() {
       row.append(makeElement("span", "", member.name || "Thành viên"));
       const role = makeElement("span", "", member.role === "owner" ? "Chủ lớp" : "Thành viên");
       row.append(role);
+      if (member.uid !== classroomSyncUid) {
+        const friendButton = makeElement("button", "button button-ghost classmate-friend-button", "Kết bạn");
+        friendButton.type = "button";
+        friendButton.dataset.friendUid = member.uid;
+        row.append(friendButton);
+      }
       roster.append(row);
     });
     card.append(roster);
@@ -497,6 +883,12 @@ function renderClassroomDetail() {
       const row = makeElement("li");
       row.append(makeElement("span", "", member.name || "Thành viên"));
       row.append(makeElement("span", "", member.role === "owner" ? "Chủ lớp" : "Thành viên"));
+      if (member.uid !== classroomSyncUid) {
+        const friendButton = makeElement("button", "button button-ghost classmate-friend-button", "Kết bạn");
+        friendButton.type = "button";
+        friendButton.dataset.friendUid = member.uid;
+        row.append(friendButton);
+      }
       if (member.uid !== classroom.ownerUid) {
         const kickButton = makeElement("button", "button button-ghost", "Xóa khỏi lớp");
         kickButton.type = "button";
@@ -586,18 +978,18 @@ async function createClassroom(name) {
   const user = latestUser;
   if (!user) throw new Error("You must be signed in to create a classroom.");
   if (!name.trim()) return;
-  const limits = window.HocTotApp.getPlanLimits(user);
-  const ownedClassrooms = await getDocs(query(
-    collection(firestore, "classes"),
-    where("ownerUid", "==", user.uid),
-    limit(limits.classrooms)
-  ));
-  if (ownedClassrooms.size >= limits.classrooms) {
-    const error = new Error(limits.classrooms === 5
-      ? "Gói miễn phí cho phép tạo tối đa 5 lớp. Gói Pro cho phép tạo tối đa 8 lớp."
-      : "Gói Pro cho phép tạo tối đa 8 lớp.");
-    error.code = "class-limit-reached";
-    throw error;
+  const limits = window.HocTotApp.getPlanLimits({ email: user.email, plan: latestPlan });
+  if (Number.isFinite(limits.classrooms)) {
+    const ownedClassrooms = await getDocs(query(
+      collection(firestore, "classes"),
+      where("ownerUid", "==", user.uid),
+      limit(limits.classrooms)
+    ));
+    if (ownedClassrooms.size >= limits.classrooms) {
+      const error = new Error("Gói miễn phí cho phép tạo tối đa 5 lớp. Nâng cấp Pro hoặc Business để tạo lớp không giới hạn.");
+      error.code = "class-limit-reached";
+      throw error;
+    }
   }
   const classId = typeof window.crypto.randomUUID === "function" ? window.crypto.randomUUID() : randomHex(32);
   const inviteCode = createInviteCode();
@@ -857,6 +1249,8 @@ function classroomPostLimitError(mediaType, limits) {
   const limit = mediaType === "image" ? limits.images : limits.videos;
   const error = new Error(`Mỗi tài khoản chỉ được đăng tối đa ${limit} ${mediaType === "image" ? "ảnh" : "video"} mỗi tháng.`);
   error.code = "post-limit-reached";
+  error.plan = latestPlan;
+  error.mediaType = mediaType;
   return error;
 }
 
@@ -875,7 +1269,7 @@ async function createClassroomPost(classId, caption, file, mediaType, onProgress
   if (!user || !classroom) {
     throw new Error("Bạn cần là thành viên lớp mới có thể đăng bài.");
   }
-  const limits = window.HocTotApp.getPlanLimits(user);
+  const limits = window.HocTotApp.getPlanLimits({ email: user.email, plan: latestPlan });
   const quotaRef = doc(firestore, "users", user.uid, "postUsage", "current");
   const period = currentPostPeriod();
   const existingUsage = await getDoc(quotaRef);
@@ -1210,6 +1604,7 @@ function queueCloudSync() {
 
     if (generation !== cloudSyncGeneration || uid !== cloudSyncUid) return;
     app.applyCloudData(mergedCloudData);
+    await syncPublicProfile(uid);
     publishSyncStatus("synced", "Đã đồng bộ");
     lastCloudError = "";
   }).catch(error => reportCloudError(error, generation));
@@ -1270,26 +1665,72 @@ function errorMessage(error) {
   return messages[error.code] || "Không thể xác thực lúc này. Kiểm tra cấu hình Firebase và thử lại.";
 }
 
-function applyAuthState(user) {
+async function applyAuthState(user) {
   if (!window.HocTotApp) {
     appReady = false;
     return;
   }
+  stopPlanSync();
   if (user) {
-    window.HocTotApp.start(user);
-    const limits = window.HocTotApp.getPlanLimits(user);
-    document.querySelector("#classroomPostLimitHint").textContent =
-      `Mỗi tài khoản mỗi tháng: tối đa ${limits.images} ảnh và ${limits.videos} video. Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.`;
-    document.querySelector("#classroomLimitHint").textContent =
-      `Gói hiện tại cho phép tạo tối đa ${limits.classrooms} lớp.`;
+    const tokenResult = await user.getIdTokenResult();
+    if (user !== latestUser) return;
+    const claimedPlan = tokenResult.claims.plan === "business" || tokenResult.claims.plan === "pro"
+      ? tokenResult.claims.plan
+      : "free";
+    const claimExpiry = tokenResult.claims.planExpiresAt;
+    const planExpiresAt = Number.isSafeInteger(claimExpiry) && claimExpiry > 0 ? claimExpiry : null;
+    let plan = claimedPlan !== "free" && planExpiresAt && planExpiresAt > Date.now()
+      ? claimedPlan
+      : "free";
+    if (isGiftPlanAccount(user)) {
+      try {
+        const selectedPlanSnapshot = await getDoc(giftPlanRef(user.uid));
+        if (user !== latestUser) return;
+        if (selectedPlanSnapshot.exists()) {
+          plan = selectedPlanSnapshot.data().plan;
+          if (!isValidPlan(plan)) throw new Error("The stored gift-account plan is invalid.");
+        } else {
+          plan = "pro";
+        }
+        cacheGiftPlan(user.uid, plan);
+      } catch (error) {
+        if (error.code !== "unavailable" && error.code !== "network-request-failed") throw error;
+        plan = cachedGiftPlan(user.uid) || "pro";
+        publishToast("Không thể kiểm tra gói đã lưu khi ngoại tuyến; đang hiển thị lựa chọn gần nhất.", "error");
+      }
+    }
+    if (user !== latestUser) return;
+    latestPlan = plan;
+    const account = {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      plan: latestPlan
+    };
+    window.HocTotApp.start(account);
+    updatePlanLimitHints();
+    if (isGiftPlanAccount(user)) startGiftPlanSync(user.uid);
     startCloudSync(user.uid);
+    startFriendSync(user.uid);
     startClassroomSync(user.uid);
     authView.hidden = true;
     appView.hidden = false;
+    if (isGiftPlanAccount(user)) {
+      if (planExpiryTimer) window.clearTimeout(planExpiryTimer);
+      planExpiryTimer = null;
+    } else if (claimedPlan !== "free" && planExpiresAt) {
+      if (planExpiresAt <= Date.now()) {
+        notifyPlanExpired(user.uid, claimedPlan, planExpiresAt);
+      } else {
+        schedulePlanExpiration(user, claimedPlan, planExpiresAt);
+      }
+    }
     return;
   }
   stopCloudSync();
+  stopFriendSync();
   stopClassroomSync();
+  latestPlan = "free";
   window.HocTotApp.stop();
   appView.hidden = true;
   authView.hidden = false;
@@ -1299,7 +1740,12 @@ function applyAuthState(user) {
 
 window.addEventListener("hoctot:app-ready", () => {
   appReady = true;
-  applyAuthState(latestUser);
+  applyAuthState(latestUser).catch(error => {
+    console.error("Could not read the signed-in account plan:", error);
+    authLoading.hidden = true;
+    authFormPanel.hidden = false;
+    showAuthError("Không thể tải quyền gói tài khoản. Kiểm tra kết nối rồi tải lại trang.");
+  });
 }, { once: true });
 
 googleSignInButton.addEventListener("click", async () => {
@@ -1329,13 +1775,22 @@ logoutButton.addEventListener("click", async () => {
   }
 });
 
+startFriendHandlers();
+startPlanHandlers();
 startClassroomHandlers();
 authLoading.hidden = false;
 authFormPanel.hidden = true;
 setPersistence(auth, browserLocalPersistence)
   .then(() => onAuthStateChanged(auth, user => {
     latestUser = user;
-    if (appReady) applyAuthState(user);
+    if (appReady) {
+      applyAuthState(user).catch(error => {
+        console.error("Could not read the signed-in account plan:", error);
+        authLoading.hidden = true;
+        authFormPanel.hidden = false;
+        showAuthError("Không thể tải quyền gói tài khoản. Kiểm tra kết nối rồi tải lại trang.");
+      });
+    }
   }))
   .catch(error => {
     console.error("Firebase session initialization failed:", error);

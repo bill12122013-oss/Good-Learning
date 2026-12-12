@@ -317,12 +317,42 @@
         <div class="profile-layout">
           <section class="panel profile-card"><div class="profile-cover"><div class="cover-decoration">✦</div></div><div class="profile-main"><div class="profile-avatar-wrap"><button class="avatar profile-avatar" id="profileAvatar" aria-label="Thay đổi ảnh đại diện">A</button><label class="avatar-edit" for="avatarInput" title="Thay ảnh đại diện">✎</label><input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></div><span class="plan-badge" id="profilePlanBadge">CÔNG CỤ ĐANG MỞ</span><h2 id="profileName">Bạn học</h2><p id="profileEmail">Dữ liệu lưu trên thiết bị này</p><div class="profile-divider"></div><div class="profile-details"><div><span>Tham gia từ</span><strong id="memberSince">—</strong></div><div><span>Bài tập hoàn thành</span><strong id="profileDone">0 bài</strong></div></div></div></section>
           <div class="profile-side">
-            <section class="panel profile-pro-card">
-              <div class="profile-pro-heading"><span class="profile-pro-icon">✦</span><div><span class="eyebrow">TRẢI NGHIỆM CAO CẤP</span><h2>Học Tốt Pro</h2></div><span class="profile-pro-badge">PRO</span></div>
-              <p id="profileProDescription">Nâng cấp hành trình học tập với gói Pro.</p>
-              <div class="profile-pro-price" id="profileProPrice"><strong>50.000 <small>VND</small></strong><span>/ 2 tháng</span></div>
-              <button class="button button-primary profile-pro-button" id="upgradeProButton" type="button"><span class="profile-pro-label" id="upgradeProButtonLabel">Nâng cấp lên Pro</span><span class="profile-pro-arrow" id="upgradeProArrow" aria-hidden="true">→</span></button>
-              <small class="profile-pro-note" id="profileProNote">Thanh toán gói Pro hiện chưa khả dụng.</small>
+            <section class="panel profile-plans-panel">
+              <div class="panel-heading"><div><h2>Gói thành viên</h2><p id="profilePlanStatus">Bạn đang dùng gói miễn phí.</p></div></div>
+              <div class="plan-options">
+                <article class="plan-option free-plan-option">
+                  <div class="plan-option-heading"><h3>Miễn phí</h3><span>FREE</span></div>
+                  <p class="plan-price">0đ <small>/ mãi mãi</small></p>
+                  <ul><li>Tối đa 5 lớp</li><li>5 ảnh và 1 video mỗi tháng</li></ul>
+                  <button class="button button-primary plan-buy-button" id="selectFreePlanButton" type="button" hidden>Chuyển sang Miễn phí</button>
+                </article>
+                <article class="plan-option">
+                  <div class="plan-option-heading"><h3>Pro</h3><span>PRO</span></div>
+                  <p class="plan-price">49.000đ <small>/ tháng</small></p>
+                  <ul><li>Tạo lớp không giới hạn</li><li>30 ảnh và 5 video mỗi tháng</li></ul>
+                  <button class="button button-primary plan-buy-button" id="selectProPlanButton" type="button" hidden>Chuyển sang Pro</button>
+                  <button class="button button-primary plan-buy-button" id="buyProButton" type="button">Mua Pro · 49.000đ/tháng</button>
+                </article>
+                <article class="plan-option business-plan-option">
+                  <div class="plan-option-heading"><h3>Business</h3><span>BUSINESS</span></div>
+                  <p class="plan-price">79.000đ <small>/ tháng</small></p>
+                  <ul><li>Tạo lớp không giới hạn</li><li>Đăng ảnh không giới hạn</li><li>15 video mỗi tháng</li></ul>
+                  <button class="button button-primary plan-buy-button" id="selectBusinessPlanButton" type="button" hidden>Chuyển sang Business</button>
+                  <button class="button button-primary plan-buy-button" id="buyBusinessButton" type="button">Mua Business · 79.000đ/tháng</button>
+                </article>
+              </div>
+              <small class="profile-plan-note" id="profilePlanNote">Giá và quyền lợi được hiển thị trước; thanh toán trực tuyến chưa khả dụng trong ứng dụng.</small>
+            </section>
+            <section class="panel profile-friends-panel" id="profileFriendsPanel">
+              <div class="panel-heading"><div><h2>Kết nối bạn học</h2><p>ID tài khoản của bạn dùng để tìm và kết bạn.</p></div></div>
+              <div class="account-id-copy"><code id="profileUserId">—</code><button class="button button-ghost" id="copyUserIdButton" type="button">Sao chép ID</button></div>
+              <form class="friend-request-form" id="friendRequestForm">
+                <label class="field-label" for="friendIdInput">Kết bạn bằng ID</label>
+                <div class="friend-id-entry"><input class="text-input" id="friendIdInput" type="text" autocomplete="off" placeholder="Nhập ID tài khoản" required><button class="button button-primary" id="friendRequestButton" type="submit">Gửi lời mời</button></div>
+              </form>
+              <div class="friend-list-group"><h3>Lời mời đến</h3><ul class="friend-list" id="incomingFriendRequests"></ul><p class="friend-list-empty" id="emptyIncomingFriendRequests">Chưa có lời mời mới.</p></div>
+              <div class="friend-list-group"><h3>Lời mời đã gửi</h3><ul class="friend-list" id="outgoingFriendRequests"></ul><p class="friend-list-empty" id="emptyOutgoingFriendRequests">Chưa gửi lời mời nào.</p></div>
+              <div class="friend-list-group"><h3>Bạn bè</h3><ul class="friend-list" id="friendList"></ul><p class="friend-list-empty" id="emptyFriendList">Danh sách bạn bè đang trống.</p></div>
             </section>
             <section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ cá nhân</h2><p>Dữ liệu được lưu cục bộ và đồng bộ qua Firebase.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Đang kết nối Firestore</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất dữ liệu</button><button class="button button-soft" id="importDataButton" type="button">Nhập dữ liệu</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Bài tập, hồ sơ và phiên tập trung được đồng bộ riêng theo tài khoản. Nếu mất kết nối, dữ liệu mới vẫn lưu trên thiết bị và sẽ đồng bộ khi có mạng. Nhắc hạn hoạt động khi Học Tốt đang mở.</p>
           </div>
@@ -358,6 +388,13 @@
     <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
       <div class="modal-heading"><div><span class="eyebrow">THÊM VÀO KẾ HOẠCH</span><h2 id="taskModalTitle">Bài tập mới</h2><p>Việc nhỏ hôm nay, thành quả ngày mai.</p></div><button class="modal-close" data-close-modal aria-label="Đóng">×</button></div>
       <form id="taskForm"><input id="taskId" type="hidden"><label class="field-label" for="taskTitle">Tên bài tập <span>*</span></label><input class="text-input" id="taskTitle" type="text" maxlength="100" placeholder="Ví dụ: Ôn tập chương 3 môn Toán" required><div class="form-two-col"><div><label class="field-label" for="taskSubject">Phân môn</label><select class="text-input" id="taskSubject"><option>Toán</option><option>Ngữ văn</option><option>Tiếng Anh</option><option>Vật lý</option><option>Hóa học</option><option>Sinh học</option><option>Khoa học</option><option>Lịch sử</option><option>Địa lý</option><option>Tin học</option><option>Công nghệ</option><option>GDCD</option><option>Khác</option></select></div><div><label class="field-label" for="taskDueDate">Ngày học / hạn nộp</label><input class="text-input" id="taskDueDate" type="date"></div></div><label class="field-label" for="taskNote">Ghi chú <span class="optional">(không bắt buộc)</span></label><textarea class="text-input textarea" id="taskNote" rows="3" maxlength="300" placeholder="Thêm một chút ghi chú để bạn nhớ nhé..."></textarea><p class="modal-hint">Bạn có thể bật thông báo trên trình duyệt để nhận nhắc nhở.</p><div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>Để sau</button><button class="button button-primary" type="submit" id="saveTaskButton">Lưu bài tập <span>→</span></button></div></form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="postLimitModal" hidden>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="postLimitModalTitle">
+      <div class="modal-heading"><div><span class="eyebrow">GÓI THÀNH VIÊN</span><h2 id="postLimitModalTitle">Bạn muốn nâng cấp gói?</h2><p id="postLimitModalMessage"></p></div><button class="modal-close" data-close-modal aria-label="Đóng">×</button></div>
+      <div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>Để sau</button><button class="button button-primary" id="postLimitViewPlanButton" type="button">Xem gói Pro</button></div>
     </section>
   </div>
 

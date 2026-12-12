@@ -28,16 +28,48 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(userId)/postUsage/current;
     }
 
-    function hasFreeProAccess() {
-      return signedIn() && request.auth.token.email == "bill12122013@gmail.com";
+    function selectedPlanPath(userId) {
+      return /databases/$(database)/documents/users/$(userId)/plan/current;
+    }
+
+    function hasActivePaidPlanClaim() {
+      let plan = request.auth.token.get("plan", "free");
+      let planExpiresAt = request.auth.token.get("planExpiresAt", 0);
+      return plan in ["pro", "business"]
+        && planExpiresAt is int
+        && planExpiresAt > request.time.toMillis();
+    }
+
+    function selectedPlan() {
+      return !signedIn()
+        ? "free"
+        : request.auth.token.email == "bill12122013@gmail.com"
+          ? (exists(selectedPlanPath(request.auth.uid))
+            ? get(selectedPlanPath(request.auth.uid)).data.plan
+            : "pro")
+          : hasActivePaidPlanClaim()
+            ? request.auth.token.get("plan", "free")
+            : "free";
+    }
+
+    function hasBusinessAccess() {
+      return selectedPlan() == "business";
+    }
+
+    function hasProAccess() {
+      return selectedPlan() in ["pro", "business"];
     }
 
     function imagePostLimit() {
-      return hasFreeProAccess() ? 30 : 5;
+      return hasBusinessAccess() ? -1 : hasProAccess() ? 30 : 5;
+    }
+
+    function withinImagePostLimit(count) {
+      return imagePostLimit() == -1 || count <= imagePostLimit();
     }
 
     function videoPostLimit() {
-      return hasFreeProAccess() ? 5 : 1;
+      return hasBusinessAccess() ? 15 : hasProAccess() ? 5 : 1;
     }
 
     function validPostUsageFields() {
@@ -55,7 +87,7 @@ service cloud.firestore {
         && request.resource.data.month <= 12
         && request.resource.data.imageCount is int
         && request.resource.data.imageCount >= 0
-        && request.resource.data.imageCount <= imagePostLimit()
+        && withinImagePostLimit(request.resource.data.imageCount)
         && request.resource.data.videoCount is int
         && request.resource.data.videoCount >= 0
         && request.resource.data.videoCount <= videoPostLimit()
@@ -83,6 +115,66 @@ service cloud.firestore {
         && getAfter(usagePath).data.lastMediaType == request.resource.data.mediaType
         && getAfter(usagePath).data.year == request.resource.data.usageYear
         && getAfter(usagePath).data.month == request.resource.data.usageMonth;
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(["uid", "name"])
+        && request.resource.data.keys().hasAll(["uid", "name"])
+        && request.resource.data.uid == userId
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
+      allow delete: if false;
+    }
+
+    match /friendships/{friendshipId} {
+      allow get, list: if signedIn()
+        && resource.data.memberUids is list
+        && request.auth.uid in resource.data.memberUids;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          "senderUid", "receiverUid", "senderName", "receiverName",
+          "memberUids", "status", "createdAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "senderUid", "receiverUid", "senderName", "receiverName",
+          "memberUids", "status", "createdAt"
+        ])
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.receiverUid is string
+        && request.resource.data.receiverUid != request.auth.uid
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids.size() == 2
+        && request.resource.data.memberUids.hasAll([
+          request.resource.data.senderUid, request.resource.data.receiverUid
+        ])
+        && (friendshipId == request.resource.data.senderUid + "_" + request.resource.data.receiverUid
+          || friendshipId == request.resource.data.receiverUid + "_" + request.resource.data.senderUid)
+        && request.resource.data.senderName == get(
+          /databases/$(database)/documents/publicProfiles/$(request.auth.uid)
+        ).data.name
+        && request.resource.data.receiverName == get(
+          /databases/$(database)/documents/publicProfiles/$(request.resource.data.receiverUid)
+        ).data.name
+        && request.resource.data.status == "pending"
+        && request.resource.data.createdAt is int;
+      allow update: if signedIn()
+        && resource.data.status == "pending"
+        && resource.data.receiverUid == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          "senderUid", "receiverUid", "senderName", "receiverName",
+          "memberUids", "status", "createdAt", "updatedAt"
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
+        && request.resource.data.status == "accepted"
+        && request.resource.data.updatedAt is int;
+      allow delete: if signedIn()
+        && resource.data.memberUids is list
+        && request.auth.uid in resource.data.memberUids;
     }
 
     match /users/{userId}/appData/main {
@@ -136,7 +228,7 @@ service cloud.firestore {
               && ((request.resource.data.lastMediaType == "image"
                     && request.resource.data.imageCount == resource.data.imageCount + 1
                     && request.resource.data.videoCount == resource.data.videoCount
-                    && request.resource.data.imageCount <= imagePostLimit())
+                    && withinImagePostLimit(request.resource.data.imageCount))
                 || (request.resource.data.lastMediaType == "video"
                     && request.resource.data.imageCount == resource.data.imageCount
                     && request.resource.data.videoCount == resource.data.videoCount + 1
@@ -151,6 +243,18 @@ service cloud.firestore {
                     && request.resource.data.videoCount == 1)))
         )
         && postUsageReferencesNewPost(userId);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/plan/current {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create, update: if signedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email == "bill12122013@gmail.com"
+        && request.resource.data.keys().hasOnly(["plan", "updatedAt"])
+        && request.resource.data.keys().hasAll(["plan", "updatedAt"])
+        && request.resource.data.plan in ["free", "pro", "business"]
+        && request.resource.data.updatedAt is int;
       allow delete: if false;
     }
 
