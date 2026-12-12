@@ -28,6 +28,18 @@ service cloud.firestore {
       return /databases/$(database)/documents/users/$(userId)/postUsage/current;
     }
 
+    function hasFreeProAccess() {
+      return signedIn() && request.auth.token.email == "bill12122013@gmail.com";
+    }
+
+    function imagePostLimit() {
+      return hasFreeProAccess() ? 30 : 5;
+    }
+
+    function videoPostLimit() {
+      return hasFreeProAccess() ? 5 : 1;
+    }
+
     function validPostUsageFields() {
       return request.resource.data.keys().hasOnly([
           "year", "month", "imageCount", "videoCount",
@@ -43,10 +55,10 @@ service cloud.firestore {
         && request.resource.data.month <= 12
         && request.resource.data.imageCount is int
         && request.resource.data.imageCount >= 0
-        && request.resource.data.imageCount <= 5
+        && request.resource.data.imageCount <= imagePostLimit()
         && request.resource.data.videoCount is int
         && request.resource.data.videoCount >= 0
-        && request.resource.data.videoCount <= 1
+        && request.resource.data.videoCount <= videoPostLimit()
         && request.resource.data.lastClassId is string
         && request.resource.data.lastPostId is string
         && request.resource.data.lastMediaType in ["image", "video"];
@@ -124,11 +136,11 @@ service cloud.firestore {
               && ((request.resource.data.lastMediaType == "image"
                     && request.resource.data.imageCount == resource.data.imageCount + 1
                     && request.resource.data.videoCount == resource.data.videoCount
-                    && request.resource.data.imageCount <= 5)
+                    && request.resource.data.imageCount <= imagePostLimit())
                 || (request.resource.data.lastMediaType == "video"
                     && request.resource.data.imageCount == resource.data.imageCount
                     && request.resource.data.videoCount == resource.data.videoCount + 1
-                    && request.resource.data.videoCount <= 1)))
+                    && request.resource.data.videoCount <= videoPostLimit())))
           || ((resource.data.year != request.time.year()
                 || resource.data.month != request.time.month())
               && ((request.resource.data.lastMediaType == "image"
@@ -173,7 +185,8 @@ service cloud.firestore {
 
     match /classes/{classId} {
       allow get: if signedIn();
-      allow list: if isClassMember(classId);
+      allow list: if isClassMember(classId)
+        || (signedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(["name", "ownerUid", "inviteCode", "createdAt", "status"])
         && request.resource.data.keys().hasAll(["name", "ownerUid", "inviteCode", "createdAt", "status"])

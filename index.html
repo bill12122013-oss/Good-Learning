@@ -96,7 +96,7 @@
             <div class="welcome-benefits" aria-label="Điểm nổi bật">
               <span>✓ Tài khoản được xác thực an toàn</span>
               <span>✓ Đồng bộ bài tập giữa các thiết bị</span>
-              <span>✓ Có thể xuất bản sao lưu</span>
+              <span>✓ Có thể xuất dữ liệu</span>
             </div>
             <div class="new-user-actions">
               <button class="button button-primary" data-open-task><span>＋</span> Lên kế hoạch đầu tiên</button>
@@ -212,6 +212,7 @@
             <form id="createClassroomForm" class="classroom-form">
               <label class="field-label" for="classroomName">Tên lớp</label>
               <input class="text-input" id="classroomName" type="text" maxlength="60" placeholder="Ví dụ: Lớp Toán buổi tối" required>
+              <small class="classroom-limit-hint" id="classroomLimitHint">Gói hiện tại cho phép tạo tối đa 5 lớp.</small>
               <button class="button button-primary" id="createClassroomButton" type="submit">＋ Tạo lớp học</button>
             </form>
           </section>
@@ -261,7 +262,7 @@
               <textarea class="text-input textarea" id="classroomPostCaption" rows="2" maxlength="500" placeholder="Chia sẻ điều bạn muốn gửi tới lớp..."></textarea>
               <label class="field-label" for="classroomPostMedia">Chọn ảnh hoặc video</label>
               <input class="text-input classroom-media-input" id="classroomPostMedia" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" required>
-              <small class="classroom-media-hint">Mỗi tài khoản mỗi tháng: tối đa 5 ảnh và 1 video. Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.</small>
+              <small class="classroom-media-hint" id="classroomPostLimitHint">Mỗi tài khoản mỗi tháng: tối đa 5 ảnh và 1 video. Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.</small>
               <div id="classroomPostPreview" class="classroom-post-preview" hidden></div>
               <div class="classroom-upload-status" id="classroomPostStatus" role="status" hidden></div>
               <button class="button button-primary" id="classroomPostButton" type="submit">＋ Đăng lên lớp</button>
@@ -315,7 +316,16 @@
         <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GÓC NHỎ CỦA RIÊNG BẠN</span><h1>Hồ sơ cá nhân <span>🌷</span></h1><p class="welcome-subtitle">Một chút về bạn và hành trình học tập của mình.</p></div></div>
         <div class="profile-layout">
           <section class="panel profile-card"><div class="profile-cover"><div class="cover-decoration">✦</div></div><div class="profile-main"><div class="profile-avatar-wrap"><button class="avatar profile-avatar" id="profileAvatar" aria-label="Thay đổi ảnh đại diện">A</button><label class="avatar-edit" for="avatarInput" title="Thay ảnh đại diện">✎</label><input id="avatarInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden></div><span class="plan-badge" id="profilePlanBadge">CÔNG CỤ ĐANG MỞ</span><h2 id="profileName">Bạn học</h2><p id="profileEmail">Dữ liệu lưu trên thiết bị này</p><div class="profile-divider"></div><div class="profile-details"><div><span>Tham gia từ</span><strong id="memberSince">—</strong></div><div><span>Bài tập hoàn thành</span><strong id="profileDone">0 bài</strong></div></div></div></section>
-          <div class="profile-side"><section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ cá nhân</h2><p>Dữ liệu được lưu cục bộ và đồng bộ qua Firebase.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Đang kết nối Firestore</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất file JSON</button><button class="button button-soft" id="importDataButton" type="button">Nhập file</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Bài tập, hồ sơ và phiên tập trung được đồng bộ riêng theo tài khoản. Nếu mất kết nối, dữ liệu mới vẫn lưu trên thiết bị và sẽ đồng bộ khi có mạng. Nhắc hạn hoạt động khi Học Tốt đang mở.</p></div>
+          <div class="profile-side">
+            <section class="panel profile-pro-card">
+              <div class="profile-pro-heading"><span class="profile-pro-icon">✦</span><div><span class="eyebrow">TRẢI NGHIỆM CAO CẤP</span><h2>Học Tốt Pro</h2></div><span class="profile-pro-badge">PRO</span></div>
+              <p id="profileProDescription">Nâng cấp hành trình học tập với gói Pro.</p>
+              <div class="profile-pro-price" id="profileProPrice"><strong>50.000 <small>VND</small></strong><span>/ 2 tháng</span></div>
+              <button class="button button-primary profile-pro-button" id="upgradeProButton" type="button"><span class="profile-pro-label" id="upgradeProButtonLabel">Nâng cấp lên Pro</span><span class="profile-pro-arrow" id="upgradeProArrow" aria-hidden="true">→</span></button>
+              <small class="profile-pro-note" id="profileProNote">Thanh toán gói Pro hiện chưa khả dụng.</small>
+            </section>
+            <section class="panel profile-info-panel"><div class="panel-heading"><div><h2>Hồ sơ cá nhân</h2><p>Dữ liệu được lưu cục bộ và đồng bộ qua Firebase.</p></div></div><div class="info-row"><span class="info-icon">▣</span><span><small>Lưu trữ</small><strong id="infoEmail">Đang kết nối Firestore</strong></span></div><div class="info-row"><span class="info-icon">◈</span><span><small>Công cụ học tập</small><strong id="infoPlan">Tất cả công cụ đều miễn phí</strong></span></div><div class="info-row"><span class="info-icon">◷</span><span><small>Nhắc lịch</small><strong id="notificationStatus">Chưa bật thông báo</strong></span></div><div class="backup-actions"><button class="button button-ghost" id="exportDataButton" type="button">Xuất dữ liệu</button><button class="button button-soft" id="importDataButton" type="button">Nhập dữ liệu</button><input id="importDataInput" type="file" accept="application/json,.json" hidden></div></section><p class="local-data-note">Bài tập, hồ sơ và phiên tập trung được đồng bộ riêng theo tài khoản. Nếu mất kết nối, dữ liệu mới vẫn lưu trên thiết bị và sẽ đồng bộ khi có mạng. Nhắc hạn hoạt động khi Học Tốt đang mở.</p>
+          </div>
         </div>
       </section>
       <footer class="page-footer"><span>Học Tốt <span class="footer-heart">♥</span> Học nhẹ nhàng, tiến xa hơn.</span><span>Dành cho những ước mơ lớn của bạn.</span></footer>

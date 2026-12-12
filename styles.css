@@ -253,6 +253,7 @@ button { cursor: pointer; }
 .classroom-form-panel { padding: 19px; }
 .classroom-form { display: grid; }
 .classroom-form .field-label { margin-top: 15px; }
+.classroom-limit-hint { margin-top: 8px; color: #858697; font-size: 10px; line-height: 1.5; }
 .classroom-form .button { justify-self: start; margin-top: 12px; }
 .invite-code-input { text-transform: uppercase; letter-spacing: 2px; }
 .classroom-list-section { margin-top: 24px; }
@@ -409,6 +410,20 @@ button { cursor: pointer; }
 .profile-details span { color: #a2a3b0; font-size: 8px; }
 .profile-details strong { color: #5b5d70; font-size: 10px; }
 .profile-side { display: grid; gap: 15px; }
+.profile-pro-card { padding: 18px 20px; border-color: #eeeaff; background: linear-gradient(135deg, #fcfbff, #f5f2ff); }
+.profile-pro-heading { display: flex; align-items: center; gap: 10px; }
+.profile-pro-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; color: #806dde; background: white; font-size: 17px; }
+.profile-pro-heading h2 { margin: 3px 0 0; color: #45445d; font: 700 14px Manrope, sans-serif; }
+.profile-pro-badge { margin-left: auto; padding: 4px 7px; border-radius: 5px; color: #7564d3; background: #eae5ff; font-size: 8px; font-weight: 800; letter-spacing: .7px; }
+.profile-pro-card > p { margin: 13px 0 10px; color: #77798b; font-size: 10px; }
+.profile-pro-price { display: flex; align-items: baseline; gap: 6px; margin-bottom: 13px; }
+.profile-pro-price strong { color: #39364e; font: 800 20px Manrope, sans-serif; }
+.profile-pro-price strong small { font-size: 10px; }
+.profile-pro-price > span { color: #9293a2; font-size: 10px; }
+.profile-pro-button { width: 100%; min-height: 38px; font-size: 11px; }
+.profile-pro-button .profile-pro-label { font-size: 11px; }
+.profile-pro-button .profile-pro-arrow { font-size: 15px; }
+.profile-pro-note { display: block; margin-top: 9px; color: #9293a2; font-size: 9px; text-align: center; }
 .profile-info-panel { padding: 20px; }
 .profile-info-panel .panel-heading { margin-bottom: 17px; }
 .info-row { display: flex; align-items: center; gap: 11px; padding: 12px 0; border-top: 1px solid #f1f1f5; }

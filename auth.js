@@ -15,9 +15,12 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
   onSnapshot,
+  query,
   runTransaction,
   setDoc,
+  where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { uploadPostMedia } from "./cloudinary.js";
@@ -126,6 +129,8 @@ function reportClassroomError(error, action) {
   } else if (error.code === "cloudinary/upload-failed") {
     publishToast("Chưa đăng ảnh lên được", "error");
   } else if (error.code === "post-limit-reached") {
+    publishToast(error.message, "error");
+  } else if (error.code === "class-limit-reached") {
     publishToast(error.message, "error");
   } else {
     publishToast(`Không thể ${action}. Vui lòng thử lại.`, "error");
@@ -581,6 +586,19 @@ async function createClassroom(name) {
   const user = latestUser;
   if (!user) throw new Error("You must be signed in to create a classroom.");
   if (!name.trim()) return;
+  const limits = window.HocTotApp.getPlanLimits(user);
+  const ownedClassrooms = await getDocs(query(
+    collection(firestore, "classes"),
+    where("ownerUid", "==", user.uid),
+    limit(limits.classrooms)
+  ));
+  if (ownedClassrooms.size >= limits.classrooms) {
+    const error = new Error(limits.classrooms === 5
+      ? "Gói miễn phí cho phép tạo tối đa 5 lớp. Gói Pro cho phép tạo tối đa 8 lớp."
+      : "Gói Pro cho phép tạo tối đa 8 lớp.");
+    error.code = "class-limit-reached";
+    throw error;
+  }
   const classId = typeof window.crypto.randomUUID === "function" ? window.crypto.randomUUID() : randomHex(32);
   const inviteCode = createInviteCode();
   const createdAt = Date.now();
@@ -835,10 +853,9 @@ function showClassroomPostPreview(file, mediaType) {
   preview.hidden = false;
 }
 
-function classroomPostLimitError(mediaType) {
-  const error = new Error(mediaType === "image"
-    ? "Mỗi tài khoản chỉ được đăng tối đa 5 ảnh mỗi tháng."
-    : "Mỗi tài khoản chỉ được đăng tối đa 1 video mỗi tháng.");
+function classroomPostLimitError(mediaType, limits) {
+  const limit = mediaType === "image" ? limits.images : limits.videos;
+  const error = new Error(`Mỗi tài khoản chỉ được đăng tối đa ${limit} ${mediaType === "image" ? "ảnh" : "video"} mỗi tháng.`);
   error.code = "post-limit-reached";
   return error;
 }
@@ -858,15 +875,16 @@ async function createClassroomPost(classId, caption, file, mediaType, onProgress
   if (!user || !classroom) {
     throw new Error("Bạn cần là thành viên lớp mới có thể đăng bài.");
   }
+  const limits = window.HocTotApp.getPlanLimits(user);
   const quotaRef = doc(firestore, "users", user.uid, "postUsage", "current");
   const period = currentPostPeriod();
   const existingUsage = await getDoc(quotaRef);
   const usage = existingUsage.exists() && isCurrentPostPeriod(existingUsage.data(), period)
     ? existingUsage.data()
     : { imageCount: 0, videoCount: 0 };
-  if ((mediaType === "image" && usage.imageCount >= 5)
-    || (mediaType === "video" && usage.videoCount >= 1)) {
-    throw classroomPostLimitError(mediaType);
+  if ((mediaType === "image" && usage.imageCount >= limits.images)
+    || (mediaType === "video" && usage.videoCount >= limits.videos)) {
+    throw classroomPostLimitError(mediaType, limits);
   }
 
   const member = (classroom.members || []).find(item => item.uid === user.uid);
@@ -885,9 +903,9 @@ async function createClassroomPost(classId, caption, file, mediaType, onProgress
     const previousUsage = snapshot.exists() && isCurrentPostPeriod(snapshot.data(), currentPeriod)
       ? snapshot.data()
       : { imageCount: 0, videoCount: 0 };
-    if ((uploadedType === "image" && previousUsage.imageCount >= 5)
-      || (uploadedType === "video" && previousUsage.videoCount >= 1)) {
-      throw classroomPostLimitError(uploadedType);
+    if ((uploadedType === "image" && previousUsage.imageCount >= limits.images)
+      || (uploadedType === "video" && previousUsage.videoCount >= limits.videos)) {
+      throw classroomPostLimitError(uploadedType, limits);
     }
 
     const nextUsage = {
@@ -1259,6 +1277,11 @@ function applyAuthState(user) {
   }
   if (user) {
     window.HocTotApp.start(user);
+    const limits = window.HocTotApp.getPlanLimits(user);
+    document.querySelector("#classroomPostLimitHint").textContent =
+      `Mỗi tài khoản mỗi tháng: tối đa ${limits.images} ảnh và ${limits.videos} video. Ảnh tối đa 10 MB, video tối đa 50 MB. Định dạng: JPG, PNG, WebP, GIF, MP4, WebM hoặc MOV.`;
+    document.querySelector("#classroomLimitHint").textContent =
+      `Gói hiện tại cho phép tạo tối đa ${limits.classrooms} lớp.`;
     startCloudSync(user.uid);
     startClassroomSync(user.uid);
     authView.hidden = true;

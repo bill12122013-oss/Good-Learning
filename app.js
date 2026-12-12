@@ -7,6 +7,9 @@
   const POMODORO_SECONDS = POMODORO_MINUTES * 60;
   const DAY_MS = 24 * 60 * 60 * 1000;
   const THREE_DAYS_MS = 3 * DAY_MS;
+  const FREE_PRO_EMAILS = new Set(["bill12122013@gmail.com"]);
+  const FREE_PLAN_LIMITS = Object.freeze({ images: 5, videos: 1, classrooms: 5 });
+  const PRO_PLAN_LIMITS = Object.freeze({ images: 30, videos: 5, classrooms: 8 });
   const BACKUP_FORMAT = "hoctot-backup";
   const BACKUP_VERSION = 1;
   const subjectGroups = [
@@ -42,6 +45,7 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const appView = $("#appView");
   let currentUser = null;
+  let currentAccountIsPro = false;
   let currentLocalDataKey = LOCAL_DATA_KEY;
   let currentFilter = "all";
   let taskSearch = "";
@@ -69,6 +73,11 @@
       dailyLoginMs: {},
       notifications: false
     };
+  }
+
+  function hasProAccess(account) {
+    return Boolean(account && typeof account.email === "string"
+      && FREE_PRO_EMAILS.has(account.email.trim().toLowerCase()));
   }
 
   function normalizeLocalTask(task, idPrefix, index) {
@@ -292,12 +301,12 @@
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("Đã xuất bản sao lưu dữ liệu học tập.");
+    showToast("Đã xuất dữ liệu học tập.");
   }
 
   function importLocalData(file) {
     if (file.size > 10 * 1024 * 1024) {
-      showToast("File sao lưu quá lớn (tối đa 10 MB).", "error");
+      showToast("File dữ liệu quá lớn (tối đa 10 MB).", "error");
       return;
     }
     const reader = new FileReader();
@@ -306,9 +315,9 @@
         const backup = JSON.parse(reader.result);
         if (!backup || backup.format !== BACKUP_FORMAT || backup.version !== BACKUP_VERSION
           || !backup.data || typeof backup.data !== "object" || Array.isArray(backup.data)) {
-          throw new Error("Định dạng file sao lưu không hợp lệ.");
+          throw new Error("Định dạng file dữ liệu không hợp lệ.");
         }
-        if (!window.confirm("Nhập bản sao lưu sẽ thay thế dữ liệu hiện tại trên thiết bị này. Bạn muốn tiếp tục không?")) return;
+        if (!window.confirm("Nhập dữ liệu sẽ thay thế dữ liệu hiện tại trên thiết bị này. Bạn muốn tiếp tục không?")) return;
         const importedUser = normalizeLocalUser(backup.data);
         importedUser.email = currentUser.email;
         const importedAt = Date.now();
@@ -323,17 +332,17 @@
         if (!saveLocalData(importedUser)) return;
         currentUser = importedUser;
         renderApp();
-        showToast("Đã nhập bản sao lưu thành công.");
+        showToast("Đã nhập dữ liệu thành công.");
       } catch (error) {
-        console.error("Không thể nhập bản sao lưu:", error);
-        showToast("File sao lưu không hợp lệ hoặc không thể đọc được.", "error");
+        console.error("Không thể nhập dữ liệu:", error);
+        showToast("File dữ liệu không hợp lệ hoặc không thể đọc được.", "error");
       } finally {
         $("#importDataInput").value = "";
       }
     };
     reader.onerror = () => {
-      console.error("Không thể đọc file sao lưu:", reader.error);
-      showToast("Không thể đọc file sao lưu.", "error");
+      console.error("Không thể đọc file dữ liệu:", reader.error);
+      showToast("Không thể đọc file dữ liệu.", "error");
       $("#importDataInput").value = "";
     };
     reader.readAsText(file);
@@ -549,13 +558,23 @@
       : `${(focusedMinutes / 60).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giờ`;
     $("#navTaskCount").textContent = active.length;
     $("#sidebarName").textContent = currentUser.name;
-    $("#sidebarPlan").textContent = "Miễn phí";
+    $("#sidebarPlan").textContent = currentAccountIsPro ? "Pro · Tặng riêng" : "Miễn phí";
     $("#profileName").textContent = currentUser.name;
     $("#profileEmail").textContent = currentUser.email || "Tài khoản Firebase";
     $("#infoEmail").textContent = "Đồng bộ riêng qua Firebase";
     $("#profileDone").textContent = `${done} bài`;
-    $("#profilePlanBadge").textContent = "TẤT CẢ ĐỀU MIỄN PHÍ";
-    $("#infoPlan").textContent = "Tất cả công cụ đều miễn phí";
+    $("#profilePlanBadge").textContent = currentAccountIsPro ? "HỌC TỐT PRO · TẶNG RIÊNG" : "GÓI HIỆN TẠI: MIỄN PHÍ";
+    $("#infoPlan").textContent = currentAccountIsPro ? "Học Tốt Pro · Quyền truy cập miễn phí" : "Tất cả công cụ đều miễn phí";
+    $("#profileProDescription").textContent = currentAccountIsPro
+      ? "Tài khoản của bạn được tặng Pro: tối đa 8 lớp, 30 ảnh và 5 video mỗi tháng."
+      : "Tạo tối đa 8 lớp, đăng 30 ảnh và 5 video mỗi tháng.";
+    $("#profileProPrice").hidden = currentAccountIsPro;
+    $("#upgradeProButtonLabel").textContent = currentAccountIsPro ? "Đã kích hoạt Pro" : "Nâng cấp lên Pro";
+    $("#upgradeProButton").disabled = currentAccountIsPro;
+    $("#upgradeProArrow").hidden = currentAccountIsPro;
+    $("#profileProNote").textContent = currentAccountIsPro
+      ? "Quyền Pro miễn phí được áp dụng riêng cho tài khoản này."
+      : "Thanh toán gói Pro hiện chưa khả dụng.";
     $("#memberSince").textContent = formatDate(currentUser.createdAt, { month: "short", year: "numeric" });
     const notificationsEnabled = currentUser.notifications && "Notification" in window && Notification.permission === "granted";
     $("#notificationStatus").textContent = notificationsEnabled ? "Đang bật trên trình duyệt" : "Chưa bật thông báo";
@@ -655,7 +674,9 @@
   }
 
   function renderProTools() {
-    $("#proAccessBadge").textContent = "TẤT CẢ CÔNG CỤ · MIỄN PHÍ";
+    $("#proAccessBadge").textContent = currentAccountIsPro
+      ? "HỌC TỐT PRO · TẶNG RIÊNG"
+      : "TẤT CẢ CÔNG CỤ · MIỄN PHÍ";
 
     const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const weeklyTasks = currentUser.tasks.filter(task => task.doneAt && task.doneAt >= weekStart).length;
@@ -1452,6 +1473,9 @@
   $("#notificationButton").addEventListener("click", enableNotifications);
   $("#exportDataButton").addEventListener("click", exportLocalData);
   $("#importDataButton").addEventListener("click", () => $("#importDataInput").click());
+  $("#upgradeProButton").addEventListener("click", () => {
+    showToast("Thanh toán gói Pro hiện chưa khả dụng.", "error");
+  });
   $("#importDataInput").addEventListener("change", event => {
     const file = event.currentTarget.files && event.currentTarget.files[0];
     if (file) importLocalData(file);
@@ -1655,6 +1679,7 @@
     if (currentUser) stopLoginTracking();
     if (loginTrackingInterval) window.clearInterval(loginTrackingInterval);
     if (notificationInterval) window.clearInterval(notificationInterval);
+    currentAccountIsPro = hasProAccess(firebaseAccount);
     currentUser = readLocalUser(firebaseAccount);
     if (!currentUser.email) currentUser.email = firebaseAccount.email || "";
     appView.hidden = false;
@@ -1678,6 +1703,7 @@
     focusTimerDeadline = 0;
     focusTimerRemaining = POMODORO_SECONDS;
     currentUser = null;
+    currentAccountIsPro = false;
     currentLocalDataKey = LOCAL_DATA_KEY;
   }
 
@@ -1712,6 +1738,8 @@
   window.HocTotApp = {
     start: initializeLocalApp,
     stop: stopLocalApp,
+    hasProAccess,
+    getPlanLimits: account => hasProAccess(account) ? PRO_PLAN_LIMITS : FREE_PLAN_LIMITS,
     getDisplayName: () => currentUser ? currentUser.name : "Bạn học",
     getCloudData: () => cloudDataFor(currentUser),
     mergeCloudData,
