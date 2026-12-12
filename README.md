@@ -37,5 +37,5 @@ Cấu hình Firebase Web app nằm trong `firebase-config.js`. Các giá trị �
 
 Firebase xác thực tài khoản; bài tập, thời khóa biểu tuần, hồ sơ, phiên tập trung, lớp học, bài tập lớp, bài chia sẻ, kết bạn, lựa chọn gói và trạng thái hoàn thành được lưu cục bộ/đồng bộ qua Firestore; media lớp học được tải lên Cloudinary bằng unsigned upload preset. Thời lượng mở ứng dụng và quyền nhắc lịch chỉ lưu trên từng thiết bị. Dùng **Xuất dữ liệu** và **Nhập dữ liệu** trong trang Hồ sơ để sao lưu hoặc khôi phục dữ liệu học tập. Tài khoản `bill12122013@gmail.com` có thể chọn miễn phí cả ba gói. Thanh toán chưa khả dụng trong ứng dụng.
 
-Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Thông báo trình duyệt cần được cấp quyền. Không lưu mật khẩu Firebase trong ứng dụng; Firebase SDK quản lý thông tin xác thực.
+Nhắc hạn và âm báo Pomodoro chỉ hoạt động khi Học Tốt đang mở. Bộ đếm Pomodoro tự tạm dừng khi chuyển sang tab khác hoặc rời khỏi trang, rồi tiếp tục khi quay lại. Thông báo trình duyệt cần được cấp quyền. Không lưu mật khẩu Firebase trong ứng dụng; Firebase SDK quản lý thông tin xác thực.
 

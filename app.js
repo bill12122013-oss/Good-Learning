@@ -54,6 +54,7 @@
   let focusTimerRemaining = POMODORO_SECONDS;
   let focusTimerDeadline = 0;
   let focusTimerInterval = null;
+  let focusTimerPausedByVisibility = false;
   let focusAudioContext = null;
   let loginTrackingInterval = null;
   let loginTrackingStartedAt = 0;
@@ -1007,19 +1008,27 @@
     $("#focusStartButton").textContent = focusTimerDeadline ? "Tạm dừng" : "Bắt đầu phiên";
     $("#focusTimerMessage").textContent = focusTimerDeadline
       ? "Bạn đang tập trung. Cứ bình tĩnh làm từng bước."
+      : focusTimerPausedByVisibility
+        ? "Đồng hồ tạm dừng khi bạn rời khỏi tab."
       : "Một phiên tập trung ngắn, không xao nhãng.";
   }
 
-  function startFocusTimer() {
-    if (!currentUser) return;
-    if (focusTimerDeadline) {
-      focusTimerRemaining = Math.max(0, Math.ceil((focusTimerDeadline - Date.now()) / 1000));
-      focusTimerDeadline = 0;
-      window.clearInterval(focusTimerInterval);
-      focusTimerInterval = null;
-      renderFocusTimer();
-      return;
+  function pauseFocusTimer() {
+    if (!focusTimerDeadline) return false;
+    focusTimerRemaining = Math.max(0, Math.ceil((focusTimerDeadline - Date.now()) / 1000));
+    focusTimerDeadline = 0;
+    window.clearInterval(focusTimerInterval);
+    focusTimerInterval = null;
+    if (focusTimerRemaining <= 0) {
+      completeFocusTimer();
+      return false;
     }
+    renderFocusTimer();
+    return true;
+  }
+
+  function runFocusTimer() {
+    if (!currentUser || document.hidden || focusTimerDeadline) return;
     if (focusTimerRemaining <= 0) focusTimerRemaining = POMODORO_SECONDS;
     prepareFocusAudio();
     focusTimerDeadline = Date.now() + focusTimerRemaining * 1000;
@@ -1028,17 +1037,35 @@
         renderFocusTimer();
         return;
       }
-      window.clearInterval(focusTimerInterval);
-      focusTimerInterval = null;
-      focusTimerDeadline = 0;
-      focusTimerRemaining = POMODORO_SECONDS;
-      announceFocusCompletion();
-      recordFocusSession().catch(error => {
-        console.error("Could not save focus session:", error);
-        showToast("Không thể lưu phiên tập trung. Thử lại sau nhé.", "error");
-      });
+      completeFocusTimer();
     }, 1000);
     renderFocusTimer();
+  }
+
+  function completeFocusTimer() {
+    if (focusTimerInterval) window.clearInterval(focusTimerInterval);
+    focusTimerInterval = null;
+    focusTimerDeadline = 0;
+    focusTimerRemaining = POMODORO_SECONDS;
+    focusTimerPausedByVisibility = false;
+    renderFocusTimer();
+    announceFocusCompletion();
+    recordFocusSession().catch(error => {
+      console.error("Could not save focus session:", error);
+      showToast("Không thể lưu phiên tập trung. Thử lại sau nhé.", "error");
+    });
+  }
+
+  function startFocusTimer() {
+    if (!currentUser) return;
+    if (focusTimerDeadline) {
+      focusTimerPausedByVisibility = false;
+      pauseFocusTimer();
+      return;
+    }
+    if (document.hidden) return;
+    focusTimerPausedByVisibility = false;
+    runFocusTimer();
   }
 
   function prepareFocusAudio() {
@@ -1641,6 +1668,7 @@
     focusTimerInterval = null;
     focusTimerDeadline = 0;
     focusTimerRemaining = POMODORO_SECONDS;
+    focusTimerPausedByVisibility = false;
     renderFocusTimer();
   });
 
@@ -1723,17 +1751,35 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       stopLoginTracking();
+      if (focusTimerDeadline) {
+        focusTimerPausedByVisibility = true;
+        pauseFocusTimer();
+      }
     } else {
       loginTrackingStartedAt = currentUser ? Date.now() : 0;
       scheduleDueNotifications();
       if (currentUser) renderApp();
+      if (focusTimerPausedByVisibility) {
+        focusTimerPausedByVisibility = false;
+        runFocusTimer();
+      }
     }
   });
-  window.addEventListener("pagehide", stopLoginTracking);
+  window.addEventListener("pagehide", () => {
+    stopLoginTracking();
+    if (focusTimerDeadline) {
+      focusTimerPausedByVisibility = true;
+      pauseFocusTimer();
+    }
+  });
   window.addEventListener("pageshow", () => {
     if (!document.hidden) {
       loginTrackingStartedAt = currentUser ? Date.now() : 0;
       scheduleDueNotifications();
+      if (focusTimerPausedByVisibility) {
+        focusTimerPausedByVisibility = false;
+        runFocusTimer();
+      }
     }
   });
 
@@ -1765,6 +1811,7 @@
     focusTimerInterval = null;
     focusTimerDeadline = 0;
     focusTimerRemaining = POMODORO_SECONDS;
+    focusTimerPausedByVisibility = false;
     currentUser = null;
     currentAccountPlan = "free";
     currentLocalDataKey = LOCAL_DATA_KEY;
