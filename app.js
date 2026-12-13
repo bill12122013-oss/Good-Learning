@@ -11,6 +11,19 @@
   const FREE_PLAN_LIMITS = Object.freeze({ images: 5, videos: 1, classrooms: 5 });
   const PRO_PLAN_LIMITS = Object.freeze({ images: 30, videos: 5, classrooms: Infinity });
   const BUSINESS_PLAN_LIMITS = Object.freeze({ images: Infinity, videos: 15, classrooms: Infinity });
+
+  // Nhiệm vụ: scope "daily" (theo ngày), "weekly" (theo tuần, từ thứ Hai), "once" (chỉ nhận một lần).
+  // Hoàn thành sẽ tự cộng XP (tăng cho cây và cấp độ). Mỗi nhiệm vụ chỉ nhận một lần cho mỗi kỳ.
+  const QUEST_DEFINITIONS = Object.freeze([
+    { id: "daily-tasks-2", scope: "daily", icon: "✅", title: "Hoàn thành 2 bài tập hôm nay", target: 2, xp: 15, unit: "bài", progress: ctx => ctx.tasksDoneToday },
+    { id: "daily-focus-25", scope: "daily", icon: "⏱️", title: "Tập trung đủ 25 phút hôm nay", target: 25, xp: 15, unit: "phút", progress: ctx => ctx.focusMinutesToday },
+    { id: "daily-plan-1", scope: "daily", icon: "📝", title: "Thêm 1 bài tập mới hôm nay", target: 1, xp: 5, unit: "bài", progress: ctx => ctx.tasksCreatedToday },
+    { id: "weekly-tasks-7", scope: "weekly", icon: "🎯", title: "Hoàn thành 7 bài tập trong tuần", target: 7, xp: 40, unit: "bài", progress: ctx => ctx.tasksDoneWeek },
+    { id: "weekly-focus-120", scope: "weekly", icon: "🧠", title: "Tập trung 120 phút trong tuần", target: 120, xp: 50, unit: "phút", progress: ctx => ctx.focusMinutesWeek },
+    { id: "weekly-days-5", scope: "weekly", icon: "📅", title: "Học đủ 5 ngày trong tuần", target: 5, xp: 60, unit: "ngày", progress: ctx => ctx.studyDaysWeek },
+    { id: "once-first-task", scope: "once", icon: "🌟", title: "Hoàn thành bài tập đầu tiên", target: 1, xp: 10, unit: "bài", progress: ctx => ctx.tasksDoneTotal },
+    { id: "once-streak-7", scope: "once", icon: "🔥", title: "Giữ chuỗi học 7 ngày", target: 7, xp: 100, unit: "ngày", progress: ctx => ctx.streak }
+  ]);
   const BACKUP_FORMAT = "hoctot-backup";
   const BACKUP_VERSION = 1;
   const subjectGroups = [
@@ -46,6 +59,7 @@
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const appView = $("#appView");
   let currentUser = null;
+  let knownLevel = null;
   let currentAccountPlan = "free";
   let currentLocalDataKey = LOCAL_DATA_KEY;
   let currentFilter = "all";
@@ -75,6 +89,7 @@
       deletedTasks: [],
       timetable: [],
       focusSessions: [],
+      questClaims: [],
       dailyLoginMs: {},
       notifications: false
     };
@@ -179,6 +194,16 @@
           completedAt: session.completedAt
         }))
       : [];
+    const claimsById = new Map();
+    (Array.isArray(user.questClaims) ? user.questClaims : []).forEach(claim => {
+      if (!claim || typeof claim.id !== "string" || !claim.id || claim.id.length > 80
+        || !Number.isFinite(claim.at) || !Number.isInteger(claim.xp) || claim.xp < 0) return;
+      const definition = QUEST_DEFINITIONS.find(quest => quest.id === claim.id.split(":")[0]);
+      const entry = { id: claim.id, xp: definition ? definition.xp : Math.min(claim.xp, 200), at: claim.at };
+      const current = claimsById.get(entry.id);
+      if (!current || entry.at < current.at) claimsById.set(entry.id, entry);
+    });
+    normalized.questClaims = Array.from(claimsById.values()).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     normalized.dailyLoginMs = user.dailyLoginMs && typeof user.dailyLoginMs === "object" && !Array.isArray(user.dailyLoginMs)
       ? Object.fromEntries(Object.entries(user.dailyLoginMs).filter(([, duration]) => Number.isFinite(duration) && duration >= 0))
       : {};
@@ -197,7 +222,8 @@
       tasks: user.tasks,
       deletedTasks: user.deletedTasks,
       timetable: user.timetable,
-      focusSessions: user.focusSessions
+      focusSessions: user.focusSessions,
+      questClaims: user.questClaims
     };
   }
 
@@ -242,6 +268,12 @@
       if (!current || session.completedAt > current.completedAt) sessionsById.set(session.id, session);
     });
     const focusSessions = Array.from(sessionsById.values()).sort((a, b) => b.completedAt - a.completedAt);
+    const claimsById = new Map();
+    [...local.questClaims, ...remote.questClaims].forEach(claim => {
+      const current = claimsById.get(claim.id);
+      if (!current || claim.at < current.at) claimsById.set(claim.id, claim);
+    });
+    const questClaims = Array.from(claimsById.values()).sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
     const localProfile = JSON.stringify({ name: local.name, avatar: local.avatar });
     const remoteProfile = JSON.stringify({ name: remote.name, avatar: remote.avatar });
     const useRemoteProfile = remote.profileUpdatedAt > local.profileUpdatedAt
@@ -265,6 +297,7 @@
       deletedTasks: Array.from(deletedById.values()),
       timetable,
       focusSessions,
+      questClaims,
       dailyLoginMs,
       notifications: local.notifications
     };
@@ -283,6 +316,7 @@
         deletedTasks: user.deletedTasks,
         timetable: user.timetable,
         focusSessions: user.focusSessions,
+        questClaims: user.questClaims,
         dailyLoginMs: user.dailyLoginMs,
         notifications: user.notifications
       }));
@@ -311,6 +345,7 @@
         deletedTasks: currentUser.deletedTasks,
         timetable: currentUser.timetable,
         focusSessions: currentUser.focusSessions,
+        questClaims: currentUser.questClaims,
         dailyLoginMs: currentUser.dailyLoginMs,
         notifications: currentUser.notifications
       }
@@ -637,6 +672,7 @@
     setAvatar($("#topAvatar"), currentUser);
     setAvatar($("#profileAvatar"), currentUser);
     renderStreak();
+    awardCompletedQuests();
     renderGamification();
     updateFilterCounts();
     renderTasks($("#taskList"), true);
@@ -661,7 +697,117 @@
       at: session.completedAt,
       xp: Math.floor(session.minutes / 5)
     }));
-    return [...taskEntries, ...focusEntries];
+    const questEntries = currentUser.questClaims.map(claim => ({ at: claim.at, xp: claim.xp }));
+    return [...taskEntries, ...focusEntries, ...questEntries];
+  }
+
+  function getLevelInfo(totalXp) {
+    // Cấp N cần tổng 25 × N × (N − 1) XP: Cấp 2 = 50, Cấp 3 = 150, Cấp 4 = 300, Cấp 5 = 500...
+    let level = 1;
+    while (totalXp >= 25 * (level + 1) * level) level += 1;
+    const floorXp = 25 * level * (level - 1);
+    const nextXp = 25 * (level + 1) * level;
+    return {
+      level,
+      floorXp,
+      nextXp,
+      progress: Math.min(100, ((totalXp - floorXp) / (nextXp - floorXp)) * 100)
+    };
+  }
+
+  function getQuestContext() {
+    const now = new Date();
+    const todayKey = localDateString(now);
+    const monday = new Date(now);
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const weekKey = localDateString(monday);
+    const dayOf = timestamp => Number.isFinite(timestamp) ? localDateString(new Date(timestamp)) : "";
+    const doneTasks = currentUser.tasks.filter(task => task.done && Number.isFinite(task.doneAt));
+    const studyDays = getStudyDays();
+    return {
+      todayKey,
+      weekKey,
+      tasksDoneToday: doneTasks.filter(task => dayOf(task.doneAt) === todayKey).length,
+      tasksCreatedToday: currentUser.tasks.filter(task => dayOf(task.createdAt) === todayKey).length,
+      tasksDoneWeek: doneTasks.filter(task => dayOf(task.doneAt) >= weekKey).length,
+      tasksDoneTotal: doneTasks.length,
+      focusMinutesToday: currentUser.focusSessions
+        .filter(session => dayOf(session.completedAt) === todayKey)
+        .reduce((total, session) => total + session.minutes, 0),
+      focusMinutesWeek: currentUser.focusSessions
+        .filter(session => dayOf(session.completedAt) >= weekKey)
+        .reduce((total, session) => total + session.minutes, 0),
+      studyDaysWeek: Array.from(studyDays).filter(day => day >= weekKey).length,
+      streak: getCurrentStreak(studyDays).streak
+    };
+  }
+
+  function questClaimId(quest, ctx) {
+    const period = quest.scope === "daily" ? ctx.todayKey : quest.scope === "weekly" ? ctx.weekKey : "once";
+    return `${quest.id}:${period}`;
+  }
+
+  function awardCompletedQuests() {
+    if (!currentUser) return;
+    const ctx = getQuestContext();
+    const claimed = new Set(currentUser.questClaims.map(claim => claim.id));
+    const now = Date.now();
+    const earned = QUEST_DEFINITIONS
+      .filter(quest => !claimed.has(questClaimId(quest, ctx)) && quest.progress(ctx) >= quest.target)
+      .map(quest => ({ id: questClaimId(quest, ctx), xp: quest.xp, at: now, title: quest.title }));
+    if (!earned.length) return;
+    currentUser.questClaims = [...currentUser.questClaims, ...earned.map(({ id, xp, at }) => ({ id, xp, at }))];
+    if (!saveLocalData()) return;
+    earned.forEach(quest => showToast(`🎯 Xong nhiệm vụ "${quest.title}" · +${quest.xp} XP cho cây`));
+  }
+
+  function renderQuests() {
+    const container = $("#questList");
+    if (!container || !currentUser) return;
+    const ctx = getQuestContext();
+    const claimed = new Set(currentUser.questClaims.map(claim => claim.id));
+    const groups = [["daily", "Hằng ngày"], ["weekly", "Hằng tuần"], ["once", "Thành tựu"]];
+    let completedCount = 0;
+    const sections = groups.map(([scope, label]) => {
+      const section = document.createElement("section");
+      section.className = "quest-group";
+      const heading = document.createElement("h3");
+      heading.textContent = label;
+      const list = document.createElement("ul");
+      list.className = "quest-list";
+      QUEST_DEFINITIONS.filter(quest => quest.scope === scope).forEach(quest => {
+        const value = Math.max(0, quest.progress(ctx));
+        const complete = claimed.has(questClaimId(quest, ctx)) || value >= quest.target;
+        if (complete) completedCount += 1;
+        const item = document.createElement("li");
+        item.className = `quest-item${complete ? " complete" : ""}`;
+        const icon = document.createElement("span");
+        icon.className = "quest-icon";
+        icon.textContent = complete ? "✓" : quest.icon;
+        const copy = document.createElement("div");
+        copy.className = "quest-copy";
+        const title = document.createElement("strong");
+        title.textContent = quest.title;
+        const track = document.createElement("div");
+        track.className = "quest-track";
+        const bar = document.createElement("span");
+        bar.style.width = `${Math.min(100, (value / quest.target) * 100)}%`;
+        track.append(bar);
+        const detail = document.createElement("small");
+        detail.textContent = `${Math.min(value, quest.target)}/${quest.target} ${quest.unit}`;
+        copy.append(title, track, detail);
+        const reward = document.createElement("span");
+        reward.className = "quest-reward";
+        reward.textContent = complete ? `Đã nhận +${quest.xp} XP` : `+${quest.xp} XP`;
+        item.append(icon, copy, reward);
+        list.append(item);
+      });
+      section.append(heading, list);
+      return section;
+    });
+    container.replaceChildren(...sections);
+    $("#questSummary").textContent = `${completedCount}/${QUEST_DEFINITIONS.length} đã xong`;
   }
 
   function getGamificationSummary() {
@@ -733,6 +879,14 @@
     $("#companionNextStage").textContent = Number.isFinite(stage.max)
       ? `Còn ${Math.max(0, stage.max - summary.totalXp)} XP để cây lớn hơn`
       : "Cây đã nở hoa rực rỡ!";
+    const levelInfo = getLevelInfo(summary.totalXp);
+    if (knownLevel !== null && levelInfo.level > knownLevel) {
+      showToast(`🎉 Chúc mừng! Bạn đã lên Cấp ${levelInfo.level}`);
+    }
+    knownLevel = levelInfo.level;
+    $("#companionLevel").textContent = `Cấp ${levelInfo.level}`;
+    $("#companionLevelText").textContent = `Còn ${Math.max(0, levelInfo.nextXp - summary.totalXp)} XP để lên Cấp ${levelInfo.level + 1}`;
+    $("#companionLevelProgress").style.width = `${levelInfo.progress}%`;
 
     const studyDays = getStudyDays();
     const { streak } = getCurrentStreak(studyDays);
@@ -751,6 +905,7 @@
       item.setAttribute("aria-label", `${badge.name}${badge.earned ? ", đã đạt" : ", chưa đạt"}`);
       return item;
     }));
+    renderQuests();
     renderLeaderboard();
   }
 
@@ -2017,6 +2172,7 @@
     focusTimerRemaining = POMODORO_SECONDS;
     focusTimerPausedByVisibility = false;
     currentUser = null;
+    knownLevel = null;
     currentAccountPlan = "free";
     currentLocalDataKey = LOCAL_DATA_KEY;
     leaderboardData = [];
