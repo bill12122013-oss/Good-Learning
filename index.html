@@ -52,6 +52,7 @@
         <button class="nav-item" data-view="assignments"><span class="nav-icon">▤</span> Bài tập <span class="nav-count" id="navTaskCount">0</span></button>
         <button class="nav-item" data-view="calendar"><span class="nav-icon">▦</span> Lịch học</button>
         <button class="nav-item" data-view="classrooms" aria-label="Lớp học" title="Lớp học"><span class="nav-icon">♧</span> Lớp học</button>
+        <button class="nav-item" data-view="leaderboard"><span class="nav-icon">🏆</span> Thi đua</button>
         <button class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
         <button class="nav-item" data-view="profile"><span class="nav-icon">◉</span> Hồ sơ cá nhân</button>
       </nav>
@@ -280,6 +281,51 @@
           </section>
           <button class="button classroom-delete-button classroom-detail-delete" id="deleteClassroomFromDetailButton" type="button" data-class-action="delete">Xóa lớp học</button>
         </section>
+      </section>
+
+      <section class="page-content secondary-page" id="leaderboardPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">MỖI NGÀY TIẾN MỘT CHÚT</span><h1>Thi đua học tập <span>🏆</span></h1><p class="welcome-subtitle">Tích lũy XP từ bài hoàn thành và phiên tập trung để cùng bạn bè tiến bộ.</p></div></div>
+        <div class="gamification-grid">
+          <section class="panel companion-panel">
+            <div class="panel-heading"><div><h2>Cây đồng hành</h2><p>Chăm cây bằng từng phút học và bài tập hoàn thành.</p></div></div>
+            <div class="companion-garden">
+              <div class="companion-plant" id="companionPlant" role="img" aria-label="Hạt mầm">🌱</div>
+              <strong id="companionStage">Hạt mầm</strong>
+              <span class="companion-xp" id="companionXp">0 XP</span>
+            </div>
+            <div class="companion-progress-track" role="progressbar" aria-label="Tiến độ phát triển của cây" aria-valuemin="0" aria-valuemax="100">
+              <span id="companionProgress"></span>
+            </div>
+            <p class="companion-next-stage" id="companionNextStage">Còn 50 XP để cây lớn hơn</p>
+            <div class="badge-section">
+              <h3>Huy hiệu chăm chỉ</h3>
+              <ul class="study-badges" id="studyBadges"></ul>
+            </div>
+          </section>
+          <section class="panel leaderboard-panel">
+            <div class="panel-heading"><div><h2>Bảng xếp hạng</h2><p>So sánh XP trong tuần hoặc tháng hiện tại.</p></div></div>
+            <div class="leaderboard-controls">
+              <label class="leaderboard-select-label" for="leaderboardScope">Xếp hạng</label>
+              <select class="text-input" id="leaderboardScope">
+                <option value="friends">Bạn bè</option>
+                <option value="class">Thành viên lớp</option>
+              </select>
+              <label class="leaderboard-select-label" for="leaderboardPeriod">Thời gian</label>
+              <select class="text-input" id="leaderboardPeriod">
+                <option value="week">Tuần này</option>
+                <option value="month">Tháng này</option>
+              </select>
+              <div id="leaderboardClassPicker" hidden>
+                <label class="leaderboard-select-label" for="leaderboardClass">Lớp học</label>
+                <select class="text-input" id="leaderboardClass"></select>
+              </div>
+            </div>
+            <div class="leaderboard-personal-summary"><span id="leaderboardMyRank">Hạng 1/1</span><strong id="leaderboardMyXp">0 XP</strong></div>
+            <p class="leaderboard-message" id="leaderboardMessage" role="status" hidden></p>
+            <ol class="leaderboard-list" id="leaderboardList"></ol>
+            <p class="leaderboard-footnote">XP: 10 điểm mỗi bài hoàn thành và 1 điểm mỗi 5 phút tập trung.</p>
+          </section>
+        </div>
       </section>
 
       <section class="page-content secondary-page" id="analyticsPage" hidden>

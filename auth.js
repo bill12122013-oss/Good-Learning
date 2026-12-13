@@ -68,6 +68,7 @@ let classroomPostPreviewUrl = "";
 let friendshipUnsubscribe = null;
 let friendshipSyncUid = null;
 const friendships = new Map();
+let leaderboardRequestToken = 0;
 
 function publishSyncStatus(state, message) {
   window.dispatchEvent(new CustomEvent("hoctot:sync-status", { detail: { state, message } }));
@@ -302,10 +303,78 @@ function friendshipRef(firstUid, secondUid) {
 
 async function syncPublicProfile(uid) {
   const profileRef = publicProfileRef(uid);
-  const name = window.HocTotApp.getDisplayName();
+  const app = window.HocTotApp;
+  const summary = app.getGamificationSummary();
+  const profile = {
+    uid,
+    name: app.getDisplayName(),
+    xp: summary.totalXp,
+    weeklyXp: summary.weeklyXp,
+    monthlyXp: summary.monthlyXp,
+    weekKey: summary.weekKey,
+    monthKey: summary.monthKey
+  };
   const snapshot = await getDoc(profileRef);
-  if (!snapshot.exists() || snapshot.data().name !== name) {
-    await setDoc(profileRef, { uid, name });
+  if (!snapshot.exists()
+    || Object.entries(profile).some(([key, value]) => snapshot.data()[key] !== value)) {
+    await setDoc(profileRef, profile);
+  }
+}
+
+function publishLeaderboardClasses() {
+  const classes = Array.from(classroomData.values())
+    .filter(classroom => !classroom.loading && !classroom.missing)
+    .map(classroom => ({ id: classroom.id, name: classroom.name || "Lớp học" }));
+  window.dispatchEvent(new CustomEvent("hoctot:leaderboard-classes", { detail: classes }));
+}
+
+async function loadLeaderboard(detail) {
+  const user = latestUser;
+  const app = window.HocTotApp;
+  if (!user || !app || !detail || !["friends", "class"].includes(detail.scope)) return;
+  const requestToken = ++leaderboardRequestToken;
+  const userUid = user.uid;
+  const profileUids = new Set([userUid]);
+  if (detail.scope === "friends") {
+    friendships.forEach(data => {
+      if (data.status !== "accepted" || !Array.isArray(data.memberUids) || !data.memberUids.includes(userUid)) return;
+      const friendUid = data.senderUid === userUid ? data.receiverUid : data.senderUid;
+      if (typeof friendUid === "string" && friendUid) profileUids.add(friendUid);
+    });
+  } else {
+    const classroom = classroomData.get(detail.classId);
+    if (!classroom || !Array.isArray(classroom.members)) {
+      window.dispatchEvent(new CustomEvent("hoctot:leaderboard-data", { detail: [] }));
+      return;
+    }
+    classroom.members.forEach(member => {
+      if (typeof member.uid === "string" && member.uid) profileUids.add(member.uid);
+    });
+  }
+
+  try {
+    await syncPublicProfile(userUid);
+    const profiles = await Promise.all(Array.from(profileUids, async uid => {
+      const snapshot = await getDoc(publicProfileRef(uid));
+      const data = snapshot.exists() ? snapshot.data() : {};
+      return {
+        uid,
+        name: typeof data.name === "string" && data.name ? data.name : "Bạn học",
+        xp: Number.isSafeInteger(data.xp) && data.xp >= 0 ? data.xp : 0,
+        weeklyXp: Number.isSafeInteger(data.weeklyXp) && data.weeklyXp >= 0 ? data.weeklyXp : 0,
+        monthlyXp: Number.isSafeInteger(data.monthlyXp) && data.monthlyXp >= 0 ? data.monthlyXp : 0,
+        weekKey: typeof data.weekKey === "string" ? data.weekKey : "",
+        monthKey: typeof data.monthKey === "string" ? data.monthKey : ""
+      };
+    }));
+    if (requestToken !== leaderboardRequestToken || user !== latestUser) return;
+    window.dispatchEvent(new CustomEvent("hoctot:leaderboard-data", { detail: profiles }));
+  } catch (error) {
+    if (requestToken !== leaderboardRequestToken || user !== latestUser) return;
+    console.error("Could not load the study leaderboard:", error);
+    window.dispatchEvent(new CustomEvent("hoctot:leaderboard-error", {
+      detail: "Không thể tải bảng xếp hạng. Kiểm tra kết nối và Firestore Rules."
+    }));
   }
 }
 
@@ -377,6 +446,7 @@ function startFriendSync(uid) {
       friendships.clear();
       snapshot.docs.forEach(item => friendships.set(item.id, item.data()));
       renderFriendships(uid);
+      window.dispatchEvent(new Event("hoctot:friendships-updated"));
     },
     error => reportFriendError(error, "tải danh sách bạn bè")
   );
@@ -541,6 +611,7 @@ function stopClassroomSync() {
   closeClassroomDetail();
   classroomData.clear();
   renderClassrooms();
+  publishLeaderboardClasses();
 }
 
 function subscribeToClassroom(uid, classId, generation) {
@@ -562,6 +633,7 @@ function subscribeToClassroom(uid, classId, generation) {
     }
     renderClassrooms();
     renderClassroomDetail();
+    publishLeaderboardClasses();
   }, error => reportClassroomError(error, "tải thông tin lớp học"));
   const membersUnsubscribe = onSnapshot(collection(firestore, "classes", classId, "members"), snapshot => {
     if (generation !== classroomSyncGeneration || uid !== classroomSyncUid) return;
@@ -570,6 +642,7 @@ function subscribeToClassroom(uid, classId, generation) {
     state.members = snapshot.docs.map(member => ({ uid: member.id, ...member.data() }));
     renderClassrooms();
     renderClassroomDetail();
+    publishLeaderboardClasses();
   }, error => reportClassroomError(error, "tải danh sách thành viên"));
   classroomSubscriptions.set(classId, [classUnsubscribe, membersUnsubscribe]);
   renderClassrooms();
@@ -592,6 +665,7 @@ function startClassroomSync(uid) {
     });
     snapshot.docs.forEach(item => subscribeToClassroom(uid, item.id, generation));
     renderClassrooms();
+    publishLeaderboardClasses();
   }, error => reportClassroomError(error, "tải danh sách lớp"));
   classroomNotificationsUnsubscribe = onSnapshot(collection(firestore, "users", uid, "classNotifications"), snapshot => {
     snapshot.docs.forEach(notice => {
@@ -1637,6 +1711,9 @@ function startCloudSync(uid) {
 }
 
 window.addEventListener("hoctot:data-changed", scheduleCloudSync);
+window.addEventListener("hoctot:leaderboard-request", event => {
+  loadLeaderboard(event.detail);
+});
 window.addEventListener("online", () => {
   if (cloudSyncUid) queueCloudSync();
 });

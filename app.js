@@ -59,6 +59,9 @@
   let loginTrackingInterval = null;
   let loginTrackingStartedAt = 0;
   let modalReturnFocus = null;
+  let leaderboardData = [];
+  let leaderboardError = "";
+  let leaderboardLoading = false;
 
   function createEmptyLocalUser() {
     return {
@@ -634,6 +637,7 @@
     setAvatar($("#topAvatar"), currentUser);
     setAvatar($("#profileAvatar"), currentUser);
     renderStreak();
+    renderGamification();
     updateFilterCounts();
     renderTasks($("#taskList"), true);
     renderTasks($("#fullTaskList"), false);
@@ -649,28 +653,204 @@
     scheduleDueNotifications();
   }
 
-  function renderStreak() {
+  function getStudyXpEntries() {
+    const taskEntries = currentUser.tasks
+      .filter(task => task.done && Number.isFinite(task.doneAt))
+      .map(task => ({ at: task.doneAt, xp: 10 }));
+    const focusEntries = currentUser.focusSessions.map(session => ({
+      at: session.completedAt,
+      xp: Math.floor(session.minutes / 5)
+    }));
+    return [...taskEntries, ...focusEntries];
+  }
+
+  function getGamificationSummary() {
+    const entries = getStudyXpEntries();
+    const now = new Date();
+    const monday = new Date(now);
+    monday.setHours(0, 0, 0, 0);
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+    const weekKey = localDateString(monday);
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    return {
+      totalXp: entries.reduce((total, entry) => total + entry.xp, 0),
+      weeklyXp: entries
+        .filter(entry => localDateString(new Date(entry.at)) >= weekKey)
+        .reduce((total, entry) => total + entry.xp, 0),
+      monthlyXp: entries
+        .filter(entry => {
+          const date = new Date(entry.at);
+          return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+        })
+        .reduce((total, entry) => total + entry.xp, 0),
+      weekKey,
+      monthKey
+    };
+  }
+
+  function getStudyDays() {
     const studyDays = new Set();
     currentUser.tasks.forEach(task => {
       if (task.doneAt) studyDays.add(localDateString(new Date(task.doneAt)));
     });
     currentUser.focusSessions.forEach(session => studyDays.add(localDateString(new Date(session.completedAt))));
+    return studyDays;
+  }
+
+  function getCurrentStreak(studyDays) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const todayKey = localDateString(today);
     const hasStudiedToday = studyDays.has(todayKey);
-    let anchor = new Date(today);
+    const anchor = new Date(today);
     if (!hasStudiedToday) anchor.setDate(anchor.getDate() - 1);
     let streak = 0;
     while (studyDays.has(localDateString(anchor))) {
       streak += 1;
       anchor.setDate(anchor.getDate() - 1);
     }
+    return { streak, hasStudiedToday };
+  }
+
+  function renderGamification() {
+    const summary = getGamificationSummary();
+    const stages = [
+      { min: 0, max: 50, emoji: "🌱", name: "Hạt mầm" },
+      { min: 50, max: 150, emoji: "🌿", name: "Cây non" },
+      { min: 150, max: 350, emoji: "🪴", name: "Cây đang lớn" },
+      { min: 350, max: 700, emoji: "🌳", name: "Cây trưởng thành" },
+      { min: 700, max: Infinity, emoji: "🌸", name: "Cây nở hoa" }
+    ];
+    const stage = stages.slice().reverse().find(item => summary.totalXp >= item.min) || stages[0];
+    const progress = Number.isFinite(stage.max)
+      ? Math.min(100, ((summary.totalXp - stage.min) / (stage.max - stage.min)) * 100)
+      : 100;
+    $("#companionPlant").textContent = stage.emoji;
+    $("#companionPlant").setAttribute("aria-label", stage.name);
+    $("#companionStage").textContent = stage.name;
+    $("#companionXp").textContent = `${summary.totalXp.toLocaleString("vi-VN")} XP`;
+    $("#companionProgress").style.width = `${progress}%`;
+    $("#companionNextStage").textContent = Number.isFinite(stage.max)
+      ? `Còn ${Math.max(0, stage.max - summary.totalXp)} XP để cây lớn hơn`
+      : "Cây đã nở hoa rực rỡ!";
+
+    const studyDays = getStudyDays();
+    const { streak } = getCurrentStreak(studyDays);
+    const focusMinutes = currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0);
+    const badges = [
+      { name: "Bắt đầu hành trình", earned: summary.totalXp > 0, icon: "🌱" },
+      { name: "Chuỗi 3 ngày", earned: streak >= 3, icon: "🔥" },
+      { name: "Chuỗi 7 ngày", earned: streak >= 7, icon: "🏅" },
+      { name: "Tập trung 5 giờ", earned: focusMinutes >= 300, icon: "⏱️" }
+    ];
+    const badgeList = $("#studyBadges");
+    badgeList.replaceChildren(...badges.map(badge => {
+      const item = document.createElement("li");
+      item.className = `study-badge${badge.earned ? " earned" : ""}`;
+      item.textContent = `${badge.icon} ${badge.name}`;
+      item.setAttribute("aria-label", `${badge.name}${badge.earned ? ", đã đạt" : ", chưa đạt"}`);
+      return item;
+    }));
+    renderLeaderboard();
+  }
+
+  function renderStreak() {
+    const { streak, hasStudiedToday } = getCurrentStreak(getStudyDays());
     $("#streakCount").textContent = `🔥 ${streak} ngày`;
     $("#streakNudge").hidden = hasStudiedToday;
     $("#streakNudge").textContent = streak
       ? "Học chút để giữ chuỗi hôm nay."
       : "Bắt đầu chuỗi hôm nay nhé.";
+  }
+
+  function renderLeaderboard() {
+    const list = $("#leaderboardList");
+    if (!list || !currentUser) return;
+    const scope = $("#leaderboardScope").value;
+    const period = $("#leaderboardPeriod").value;
+    const summary = getGamificationSummary();
+    const periodXp = period === "month" ? "monthlyXp" : "weeklyXp";
+    const periodKey = period === "month" ? "monthKey" : "weekKey";
+    const expectedKey = period === "month" ? summary.monthKey : summary.weekKey;
+    const self = {
+      uid: currentUser.id,
+      name: currentUser.name,
+      xp: summary[periodXp]
+    };
+    const rows = new Map(leaderboardData.map(person => [person.uid, {
+      uid: person.uid,
+      name: person.name || "Bạn học",
+      xp: person[periodKey] === expectedKey ? person[periodXp] || 0 : 0
+    }]));
+    rows.set(self.uid, self);
+    const ranked = Array.from(rows.values()).sort((a, b) => b.xp - a.xp || a.name.localeCompare(b.name, "vi"));
+    const myRank = ranked.findIndex(person => person.uid === self.uid) + 1;
+    $("#leaderboardMyRank").textContent = `Hạng ${myRank}/${ranked.length}`;
+    $("#leaderboardMyXp").textContent = `${self.xp.toLocaleString("vi-VN")} XP`;
+
+    const message = $("#leaderboardMessage");
+    message.textContent = leaderboardLoading
+      ? "Đang tải bảng xếp hạng…"
+      : leaderboardError
+        ? leaderboardError
+        : ranked.length <= 1
+          ? (scope === "friends" ? "Kết bạn để cùng xem thứ hạng nhé." : "Chọn lớp có thành viên để xem thứ hạng.")
+          : "";
+    message.hidden = !message.textContent;
+    list.replaceChildren(...ranked.map((person, index) => {
+      const item = document.createElement("li");
+      item.className = `leaderboard-row${person.uid === self.uid ? " current-user" : ""}`;
+      const rank = document.createElement("span");
+      rank.className = "leaderboard-rank";
+      rank.textContent = String(index + 1);
+      const identity = document.createElement("span");
+      identity.className = "leaderboard-identity";
+      const name = document.createElement("strong");
+      name.textContent = person.name;
+      const label = document.createElement("small");
+      label.textContent = person.uid === self.uid ? "Bạn" : "Thành viên";
+      identity.append(name, label);
+      const xp = document.createElement("strong");
+      xp.className = "leaderboard-xp";
+      xp.textContent = `${person.xp.toLocaleString("vi-VN")} XP`;
+      item.append(rank, identity, xp);
+      return item;
+    }));
+  }
+
+  function requestLeaderboard() {
+    const scope = $("#leaderboardScope").value;
+    const classId = $("#leaderboardClass").value;
+    if (scope === "class" && !classId) {
+      leaderboardData = [];
+      leaderboardLoading = false;
+      leaderboardError = "Bạn chưa có lớp học để xếp hạng.";
+      renderLeaderboard();
+      return;
+    }
+    leaderboardLoading = true;
+    leaderboardError = "";
+    renderLeaderboard();
+    window.dispatchEvent(new CustomEvent("hoctot:leaderboard-request", {
+      detail: { scope, classId, period: $("#leaderboardPeriod").value }
+    }));
+  }
+
+  function updateLeaderboardClasses(classes) {
+    const select = $("#leaderboardClass");
+    const previous = select.value;
+    const leaderboardClassrooms = Array.isArray(classes) ? classes : [];
+    select.replaceChildren(...leaderboardClassrooms.map(classroom => {
+      const option = document.createElement("option");
+      option.value = classroom.id;
+      option.textContent = classroom.name;
+      return option;
+    }));
+    if (leaderboardClassrooms.some(classroom => classroom.id === previous)) {
+      select.value = previous;
+    }
+    $("#leaderboardClassPicker").hidden = $("#leaderboardScope").value !== "class";
+    if ($("#leaderboardScope").value === "class" && select.value) requestLeaderboard();
   }
 
   function celebrateCompletion() {
@@ -1311,6 +1491,7 @@
       assignments: "#assignmentsPage",
       calendar: "#calendarPage",
       classrooms: "#classroomsPage",
+      leaderboard: "#leaderboardPage",
       analytics: "#analyticsPage",
       profile: "#profilePage"
     };
@@ -1322,11 +1503,13 @@
       assignments: "Bài tập",
       calendar: "Lịch học",
       classrooms: "Lớp học",
+      leaderboard: "Bảng xếp hạng",
       analytics: "Thống kê",
       profile: "Hồ sơ cá nhân"
     };
     $("#breadcrumbCurrent").textContent = labels[view] || labels.dashboard;
     $(".search-box").hidden = view !== "dashboard" && view !== "assignments";
+    if (view === "leaderboard") requestLeaderboard();
     setMobileMenuOpen(false);
     window.scrollTo(0, 0);
   }
@@ -1671,6 +1854,27 @@
     focusTimerPausedByVisibility = false;
     renderFocusTimer();
   });
+  $("#leaderboardScope").addEventListener("change", () => {
+    $("#leaderboardClassPicker").hidden = $("#leaderboardScope").value !== "class";
+    requestLeaderboard();
+  });
+  $("#leaderboardClass").addEventListener("change", requestLeaderboard);
+  $("#leaderboardPeriod").addEventListener("change", requestLeaderboard);
+  window.addEventListener("hoctot:leaderboard-classes", event => updateLeaderboardClasses(event.detail));
+  window.addEventListener("hoctot:leaderboard-data", event => {
+    leaderboardData = Array.isArray(event.detail) ? event.detail : [];
+    leaderboardLoading = false;
+    leaderboardError = "";
+    renderLeaderboard();
+  });
+  window.addEventListener("hoctot:leaderboard-error", event => {
+    leaderboardLoading = false;
+    leaderboardError = event.detail || "Không thể tải bảng xếp hạng.";
+    renderLeaderboard();
+  });
+  window.addEventListener("hoctot:friendships-updated", () => {
+    if (!$("#leaderboardPage").hidden && $("#leaderboardScope").value === "friends") requestLeaderboard();
+  });
 
   $("#prevMonth").addEventListener("click", () => { calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1); renderCalendar(); });
   $("#nextMonth").addEventListener("click", () => { calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1); renderCalendar(); });
@@ -1815,6 +2019,9 @@
     currentUser = null;
     currentAccountPlan = "free";
     currentLocalDataKey = LOCAL_DATA_KEY;
+    leaderboardData = [];
+    leaderboardLoading = false;
+    leaderboardError = "";
   }
 
   function applyCloudData(remoteData) {
@@ -1888,6 +2095,7 @@
     getPlanLimits,
     setPlan: setAccountPlan,
     getDisplayName: () => currentUser ? currentUser.name : "Bạn học",
+    getGamificationSummary,
     getCloudData: () => cloudDataFor(currentUser),
     mergeCloudData,
     toCloudData: cloudDataFor,
