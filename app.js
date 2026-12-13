@@ -1609,6 +1609,7 @@
       const previousDoneAt = task.doneAt;
       const previousUpdatedAt = task.updatedAt;
       const changedAt = Date.now();
+      const xpGained = completed ? 10 : 0;
       task.done = completed;
       task.doneAt = completed ? changedAt : null;
       task.updatedAt = changedAt;
@@ -1619,7 +1620,15 @@
         return;
       }
       renderApp();
-      showToast(completed ? "Tuyệt vời! Một bài tập đã hoàn thành ✨" : "Đã chuyển bài tập về danh sách cần làm.");
+      if (completed) {
+        showToast(`Tuyệt vời! Bài tập đã hoàn thành ✨ +${xpGained} XP cho cây`);
+        // Cập nhật ngay gamification để cây lớn và bảng xếp hạng refresh
+        awardCompletedQuests();
+        renderGamification();
+        renderLeaderboard();
+      } else {
+        showToast("Đã chuyển bài tập về danh sách cần làm.");
+      }
       if (lastDueToday) celebrateCompletion();
     } else if (button.dataset.taskAction === "edit") {
       openTask(task);
