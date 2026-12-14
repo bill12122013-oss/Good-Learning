@@ -16,13 +16,29 @@
   // Hoàn thành sẽ tự cộng XP (tăng cho cây và cấp độ). Mỗi nhiệm vụ chỉ nhận một lần cho mỗi kỳ.
   const QUEST_DEFINITIONS = Object.freeze([
     { id: "daily-tasks-2", scope: "daily", icon: "✅", title: "Hoàn thành 2 bài tập hôm nay", target: 2, xp: 15, unit: "bài", progress: ctx => ctx.tasksDoneToday },
+    { id: "daily-tasks-4", scope: "daily", icon: "🏅", title: "Hoàn thành 4 bài tập hôm nay", target: 4, xp: 25, unit: "bài", progress: ctx => ctx.tasksDoneToday },
     { id: "daily-focus-25", scope: "daily", icon: "⏱️", title: "Tập trung đủ 25 phút hôm nay", target: 25, xp: 15, unit: "phút", progress: ctx => ctx.focusMinutesToday },
+    { id: "daily-focus-50", scope: "daily", icon: "🔔", title: "Tập trung đủ 50 phút hôm nay", target: 50, xp: 25, unit: "phút", progress: ctx => ctx.focusMinutesToday },
+    { id: "daily-sessions-2", scope: "daily", icon: "🍅", title: "Hoàn thành 2 phiên Pomodoro hôm nay", target: 2, xp: 15, unit: "phiên", progress: ctx => ctx.focusSessionsToday },
+    { id: "daily-subjects-2", scope: "daily", icon: "📚", title: "Làm bài ở 2 môn khác nhau hôm nay", target: 2, xp: 15, unit: "môn", progress: ctx => ctx.subjectsDoneToday },
     { id: "daily-plan-1", scope: "daily", icon: "📝", title: "Thêm 1 bài tập mới hôm nay", target: 1, xp: 5, unit: "bài", progress: ctx => ctx.tasksCreatedToday },
     { id: "weekly-tasks-7", scope: "weekly", icon: "🎯", title: "Hoàn thành 7 bài tập trong tuần", target: 7, xp: 40, unit: "bài", progress: ctx => ctx.tasksDoneWeek },
+    { id: "weekly-tasks-15", scope: "weekly", icon: "🚀", title: "Hoàn thành 15 bài tập trong tuần", target: 15, xp: 90, unit: "bài", progress: ctx => ctx.tasksDoneWeek },
     { id: "weekly-focus-120", scope: "weekly", icon: "🧠", title: "Tập trung 120 phút trong tuần", target: 120, xp: 50, unit: "phút", progress: ctx => ctx.focusMinutesWeek },
+    { id: "weekly-focus-300", scope: "weekly", icon: "💪", title: "Tập trung 300 phút trong tuần", target: 300, xp: 110, unit: "phút", progress: ctx => ctx.focusMinutesWeek },
+    { id: "weekly-sessions-10", scope: "weekly", icon: "🍅", title: "Hoàn thành 10 phiên Pomodoro trong tuần", target: 10, xp: 60, unit: "phiên", progress: ctx => ctx.focusSessionsWeek },
+    { id: "weekly-subjects-4", scope: "weekly", icon: "🎓", title: "Làm bài ở 4 môn khác nhau trong tuần", target: 4, xp: 45, unit: "môn", progress: ctx => ctx.subjectsDoneWeek },
     { id: "weekly-days-5", scope: "weekly", icon: "📅", title: "Học đủ 5 ngày trong tuần", target: 5, xp: 60, unit: "ngày", progress: ctx => ctx.studyDaysWeek },
+    { id: "weekly-days-7", scope: "weekly", icon: "🌈", title: "Học đủ 7 ngày trong tuần", target: 7, xp: 120, unit: "ngày", progress: ctx => ctx.studyDaysWeek },
     { id: "once-first-task", scope: "once", icon: "🌟", title: "Hoàn thành bài tập đầu tiên", target: 1, xp: 10, unit: "bài", progress: ctx => ctx.tasksDoneTotal },
-    { id: "once-streak-7", scope: "once", icon: "🔥", title: "Giữ chuỗi học 7 ngày", target: 7, xp: 100, unit: "ngày", progress: ctx => ctx.streak }
+    { id: "once-tasks-10", scope: "once", icon: "📘", title: "Hoàn thành 10 bài tập", target: 10, xp: 40, unit: "bài", progress: ctx => ctx.tasksDoneTotal },
+    { id: "once-tasks-50", scope: "once", icon: "📗", title: "Hoàn thành 50 bài tập", target: 50, xp: 150, unit: "bài", progress: ctx => ctx.tasksDoneTotal },
+    { id: "once-tasks-100", scope: "once", icon: "🏆", title: "Hoàn thành 100 bài tập", target: 100, xp: 300, unit: "bài", progress: ctx => ctx.tasksDoneTotal },
+    { id: "once-sessions-20", scope: "once", icon: "⏳", title: "Hoàn thành 20 phiên Pomodoro", target: 20, xp: 80, unit: "phiên", progress: ctx => ctx.focusSessionsTotal },
+    { id: "once-focus-600", scope: "once", icon: "🧘", title: "Tập trung tổng cộng 10 giờ", target: 600, xp: 120, unit: "phút", progress: ctx => ctx.focusMinutesTotal },
+    { id: "once-streak-3", scope: "once", icon: "✨", title: "Giữ chuỗi học 3 ngày", target: 3, xp: 30, unit: "ngày", progress: ctx => ctx.streak },
+    { id: "once-streak-7", scope: "once", icon: "🔥", title: "Giữ chuỗi học 7 ngày", target: 7, xp: 100, unit: "ngày", progress: ctx => ctx.streak },
+    { id: "once-streak-30", scope: "once", icon: "👑", title: "Giữ chuỗi học 30 ngày", target: 30, xp: 400, unit: "ngày", progress: ctx => ctx.streak }
   ]);
   const BACKUP_FORMAT = "hoctot-backup";
   const BACKUP_VERSION = 1;
@@ -732,6 +748,12 @@
       tasksCreatedToday: currentUser.tasks.filter(task => dayOf(task.createdAt) === todayKey).length,
       tasksDoneWeek: doneTasks.filter(task => dayOf(task.doneAt) >= weekKey).length,
       tasksDoneTotal: doneTasks.length,
+      subjectsDoneToday: new Set(doneTasks.filter(task => dayOf(task.doneAt) === todayKey).map(task => task.subject || "Khác")).size,
+      subjectsDoneWeek: new Set(doneTasks.filter(task => dayOf(task.doneAt) >= weekKey).map(task => task.subject || "Khác")).size,
+      focusSessionsToday: currentUser.focusSessions.filter(session => dayOf(session.completedAt) === todayKey).length,
+      focusSessionsWeek: currentUser.focusSessions.filter(session => dayOf(session.completedAt) >= weekKey).length,
+      focusSessionsTotal: currentUser.focusSessions.length,
+      focusMinutesTotal: currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0),
       focusMinutesToday: currentUser.focusSessions
         .filter(session => dayOf(session.completedAt) === todayKey)
         .reduce((total, session) => total + session.minutes, 0),
@@ -876,6 +898,7 @@
     $("#companionStage").textContent = stage.name;
     $("#companionXp").textContent = `${summary.totalXp.toLocaleString("vi-VN")} XP`;
     $("#companionProgress").style.width = `${progress}%`;
+    $("#companionProgress").parentElement.setAttribute("aria-valuenow", String(Math.round(progress)));
     $("#companionNextStage").textContent = Number.isFinite(stage.max)
       ? `Còn ${Math.max(0, stage.max - summary.totalXp)} XP để cây lớn hơn`
       : "Cây đã nở hoa rực rỡ!";

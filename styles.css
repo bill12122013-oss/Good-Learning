@@ -767,3 +767,21 @@ small {
   .timetable-entry-actions { grid-column: 2; grid-row: 1 / span 2; }
   .leaderboard-controls { grid-template-columns: auto minmax(0, 1fr); }
 }
+
+.quest-panel { margin-top: 16px; padding: 20px; }
+.quest-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 16px; align-items: start; }
+.quest-group h3 { margin: 0 0 10px; color: #55576a; font-size: 11px; }
+.quest-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.quest-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid #f0f0f4; border-radius: 10px; background: #fff; }
+.quest-item.complete { border-color: #e6edda; background: #f6faf0; }
+.quest-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--purple-light); font-size: 15px; }
+.quest-item.complete .quest-icon { color: #fff; background: var(--green); font-weight: 800; }
+.quest-copy { min-width: 0; display: grid; gap: 5px; }
+.quest-copy strong { color: #414355; font-size: 10px; line-height: 1.35; }
+.quest-copy small { color: #8b8d9d; font-size: 9px; }
+.quest-track { height: 6px; overflow: hidden; border-radius: 6px; background: #edeaf8; }
+.quest-track span { height: 100%; display: block; border-radius: inherit; background: linear-gradient(90deg, #a798f0, var(--purple)); transition: width .3s ease; }
+.quest-item.complete .quest-track span { background: linear-gradient(90deg, #8fd0b4, var(--green)); }
+.quest-reward { color: #6f5dc8; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.quest-item.complete .quest-reward { color: #4d8a69; }
+@media (max-width: 1120px) { .quest-groups { grid-template-columns: 1fr; } }
