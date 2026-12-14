@@ -1742,6 +1742,19 @@ function errorMessage(error) {
   return messages[error.code] || "Không thể xác thực lúc này. Kiểm tra cấu hình Firebase và thử lại.";
 }
 
+function failAuthState() {
+  stopCloudSync();
+  stopFriendSync();
+  stopClassroomSync();
+  stopPlanSync();
+  if (window.HocTotApp) window.HocTotApp.stop();
+  appView.hidden = true;
+  authView.hidden = false;
+  authLoading.hidden = true;
+  authFormPanel.hidden = false;
+  showAuthError("Không thể tải dữ liệu tài khoản. Kiểm tra kết nối rồi tải lại trang.");
+}
+
 async function applyAuthState(user) {
   if (!window.HocTotApp) {
     appReady = false;
@@ -1771,9 +1784,16 @@ async function applyAuthState(user) {
         }
         cacheGiftPlan(user.uid, plan);
       } catch (error) {
-        if (error.code !== "unavailable" && error.code !== "network-request-failed") throw error;
-        plan = cachedGiftPlan(user.uid) || "pro";
-        publishToast("Không thể kiểm tra gói đã lưu khi ngoại tuyến; đang hiển thị lựa chọn gần nhất.", "error");
+        console.error("Could not read the stored gift-account plan:", error);
+        if (error.code === "unavailable" || error.code === "network-request-failed") {
+          plan = cachedGiftPlan(user.uid) || "pro";
+          publishToast("Không thể kiểm tra gói đã lưu khi ngoại tuyến; đang hiển thị lựa chọn gần nhất.", "error");
+        } else {
+          plan = cachedGiftPlan(user.uid) || "free";
+          publishToast(error.code === "permission-denied"
+            ? "Firestore từ chối đọc gói tài khoản. Hãy publish Firestore Rules mới; tạm thời dùng gói Miễn phí."
+            : "Không đọc được gói đã lưu; tạm thời dùng gói Miễn phí.", "error");
+        }
       }
     }
     if (user !== latestUser) return;
@@ -1819,9 +1839,7 @@ window.addEventListener("hoctot:app-ready", () => {
   appReady = true;
   applyAuthState(latestUser).catch(error => {
     console.error("Could not read the signed-in account plan:", error);
-    authLoading.hidden = true;
-    authFormPanel.hidden = false;
-    showAuthError("Không thể tải quyền gói tài khoản. Kiểm tra kết nối rồi tải lại trang.");
+    failAuthState();
   });
 }, { once: true });
 
@@ -1863,9 +1881,7 @@ setPersistence(auth, browserLocalPersistence)
     if (appReady) {
       applyAuthState(user).catch(error => {
         console.error("Could not read the signed-in account plan:", error);
-        authLoading.hidden = true;
-        authFormPanel.hidden = false;
-        showAuthError("Không thể tải quyền gói tài khoản. Kiểm tra kết nối rồi tải lại trang.");
+        failAuthState();
       });
     }
   }))

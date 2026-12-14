@@ -2182,7 +2182,6 @@
     currentUser = readLocalUser(firebaseAccount);
     currentUser.id = firebaseAccount.uid;
     if (!currentUser.email) currentUser.email = firebaseAccount.email || "";
-    appView.hidden = false;
     loginTrackingStartedAt = document.hidden ? 0 : Date.now();
     loginTrackingInterval = window.setInterval(() => {
       recordLoginTime().catch(error => console.error("Không thể lưu thời gian mở ứng dụng:", error));
