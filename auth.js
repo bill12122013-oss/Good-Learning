@@ -448,7 +448,13 @@ function startFriendSync(uid) {
       renderFriendships(uid);
       window.dispatchEvent(new Event("hoctot:friendships-updated"));
     },
-    error => reportFriendError(error, "tải danh sách bạn bè")
+    error => {
+      // Passive listener: log only, so a page reload never shows an error toast.
+      console.error("Friend list synchronization failed:", error);
+      if (friendshipSyncUid !== uid) return;
+      friendships.clear();
+      renderFriendships(uid);
+    }
   );
 }
 
