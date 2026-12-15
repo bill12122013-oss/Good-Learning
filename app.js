@@ -799,8 +799,9 @@
       const list = document.createElement("ul");
       list.className = "quest-list";
       QUEST_DEFINITIONS.filter(quest => quest.scope === scope).forEach(quest => {
-        const value = Math.max(0, quest.progress(ctx));
-        const complete = claimed.has(questClaimId(quest, ctx)) || value >= quest.target;
+        const isClaimed = claimed.has(questClaimId(quest, ctx));
+        const value = isClaimed ? quest.target : Math.max(0, quest.progress(ctx));
+        const complete = isClaimed || value >= quest.target;
         if (complete) completedCount += 1;
         const item = document.createElement("li");
         item.className = `quest-item${complete ? " complete" : ""}`;
@@ -1096,15 +1097,6 @@
     $("#weeklyReportMessage").textContent = weeklyTasks || weeklyMinutes
       ? "Bạn đã duy trì nhịp học trong 7 ngày vừa qua. Tiếp tục nhé!"
       : "Hoàn thành bài tập và phiên Pomodoro để xem thống kê tuần.";
-    const today = localDateString(new Date());
-    const completedToday = currentUser.tasks.filter(task => task.doneAt && localDateString(new Date(task.doneAt)) === today).length;
-    const dailyGoal = 3;
-    $("#dailyGoalCount").textContent = `${completedToday} / ${dailyGoal} bài`;
-    $("#dailyGoalProgress").style.width = `${Math.min(100, Math.round(completedToday / dailyGoal * 100))}%`;
-    $("#dailyGoalProgress").parentElement.setAttribute("aria-valuenow", String(Math.min(dailyGoal, completedToday)));
-    $("#dailyGoalMessage").textContent = completedToday >= dailyGoal
-      ? "Bạn đã hoàn thành mục tiêu hôm nay. Quá tuyệt!"
-      : `Còn ${dailyGoal - completedToday} bài nữa để đạt mục tiêu hôm nay.`;
     const lastSevenDays = Array.from({ length: 7 }, (_, index) => {
       const date = new Date();
       date.setHours(0, 0, 0, 0);
