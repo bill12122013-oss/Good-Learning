@@ -16,6 +16,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  orderBy,
   onSnapshot,
   query,
   runTransaction,
@@ -228,6 +229,7 @@ function startGiftPlanSync(uid) {
       latestPlan = plan;
       window.HocTotApp.setPlan(plan);
       updatePlanLimitHints();
+      recordAccount(latestUser, { plan, planExpiresAt: 0, planSource: "gift", isLogin: false });
     }
   }, reportPlanError);
 }
@@ -382,6 +384,7 @@ function stopFriendSync() {
   friendshipSyncUid = null;
   if (friendshipUnsubscribe) friendshipUnsubscribe();
   friendshipUnsubscribe = null;
+  resetChat();
   friendships.clear();
   renderFriendships("");
 }
@@ -411,6 +414,13 @@ function renderFriendshipRows(container, entries, uid, kind) {
       decline.dataset.friendshipAction = "remove";
       row.append(decline);
     } else {
+      if (kind === "friends") {
+        const chat = makeElement("button", "button button-primary friend-action", "Nhắn tin");
+        chat.type = "button";
+        chat.dataset.friendshipId = id;
+        chat.dataset.friendshipAction = "chat";
+        row.append(chat);
+      }
       action.dataset.friendshipAction = "remove";
       action.textContent = kind === "outgoing" ? "Hủy lời mời" : "Hủy kết bạn";
       row.append(action);
@@ -515,6 +525,11 @@ async function handleFriendshipAction(event) {
   if (!button) return;
   const data = friendships.get(button.dataset.friendshipId);
   if (!data || !latestUser) return;
+  if (button.dataset.friendshipAction === "chat") {
+    const friendName = data.senderUid === latestUser.uid ? data.receiverName : data.senderName;
+    openChat(button.dataset.friendshipId, friendName);
+    return;
+  }
   button.disabled = true;
   try {
     if (button.dataset.friendshipAction === "accept") {
@@ -1748,11 +1763,354 @@ function errorMessage(error) {
   return messages[error.code] || "Không thể xác thực lúc này. Kiểm tra cấu hình Firebase và thử lại.";
 }
 
+// ---------- Admin page and account records ----------
+const ADMIN_EMAIL = "bill12122013@gmail.com";
+const LOGIN_LOG_INTERVAL_MS = 30 * 60 * 1000;
+const WEEKDAY_NAMES = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+const PLAN_LABELS = { free: "Miễn phí", pro: "Pro", business: "Business" };
+const PLAN_SOURCE_LABELS = { free: "Mặc định", claim: "Mua / cấp gói", gift: "Tài khoản quản trị (miễn phí)" };
+let adminData = { accounts: [], logins: [], classes: [], planEvents: [] };
+let adminLoading = false;
+
+function isAdminAccount(user) {
+  return Boolean(user && user.emailVerified && typeof user.email === "string"
+    && user.email.trim().toLowerCase() === ADMIN_EMAIL);
+}
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function formatFullTime(milliseconds) {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "—";
+  const date = new Date(milliseconds);
+  return `${WEEKDAY_NAMES[date.getDay()]}, ngày ${date.getDate()} tháng ${date.getMonth() + 1} năm ${date.getFullYear()}, lúc ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+}
+
+async function syncAccountRecord(user, { plan, planExpiresAt, planSource, isLogin }) {
+  if (!user || !user.email) return;
+  const now = Date.now();
+  const email = user.email;
+  const name = (user.displayName || email.split("@")[0]).trim().slice(0, 80);
+  const expires = Number.isSafeInteger(planExpiresAt) && planExpiresAt > 0 ? planExpiresAt : 0;
+  const directoryRef = doc(firestore, "accountDirectory", user.uid);
+  const snapshot = await getDoc(directoryRef);
+  if (user !== latestUser) return;
+  const logKey = `hoctot-login-logged:${user.uid}`;
+  let logLogin = false;
+  if (isLogin) {
+    let lastLogged = 0;
+    try {
+      lastLogged = Number(window.localStorage.getItem(logKey)) || 0;
+    } catch {
+      lastLogged = 0;
+    }
+    logLogin = !snapshot.exists() || now - lastLogged > LOGIN_LOG_INTERVAL_MS;
+  }
+  const batch = writeBatch(firestore);
+  let planChanged = false;
+  let hasWrites = false;
+  if (!snapshot.exists()) {
+    batch.set(directoryRef, {
+      uid: user.uid, email, name, firstLoginAt: now, lastLoginAt: now, loginCount: 1,
+      plan, planExpiresAt: expires, planUpdatedAt: now, planSource
+    });
+    planChanged = plan !== "free";
+    logLogin = true;
+    hasWrites = true;
+  } else {
+    const data = snapshot.data();
+    const update = {};
+    if (data.name !== name) update.name = name;
+    if (logLogin) {
+      update.lastLoginAt = now;
+      update.loginCount = (Number.isSafeInteger(data.loginCount) ? data.loginCount : 0) + 1;
+    }
+    if (data.plan !== plan || data.planSource !== planSource || data.planExpiresAt !== expires) {
+      Object.assign(update, { plan, planSource, planExpiresAt: expires, planUpdatedAt: now });
+      planChanged = data.plan !== plan;
+    }
+    if (Object.keys(update).length) {
+      batch.update(directoryRef, update);
+      hasWrites = true;
+    }
+  }
+  if (logLogin) batch.set(doc(collection(firestore, "loginEvents")), { uid: user.uid, email, name, at: now });
+  if (planChanged) {
+    batch.set(doc(collection(firestore, "planEvents")), {
+      uid: user.uid, email, plan, planExpiresAt: expires, planSource, at: now
+    });
+  }
+  if (!hasWrites && !logLogin) return;
+  await batch.commit();
+  if (logLogin) {
+    try {
+      window.localStorage.setItem(logKey, String(now));
+    } catch {
+      // Storage can be unavailable; the next sign-in is simply logged again.
+    }
+  }
+}
+
+function recordAccount(user, details) {
+  syncAccountRecord(user, details).catch(error => {
+    console.error("Account record synchronization failed:", error);
+  });
+}
+
+function setAdminStatus(message, isError = false) {
+  const status = document.querySelector("#adminStatus");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function fillAdminRows(tbodyId, rows, columns, filterKey) {
+  const tbody = document.querySelector(`#${tbodyId}`);
+  if (!tbody) return;
+  tbody.replaceChildren();
+  if (!rows.length) {
+    const row = makeElement("tr");
+    const cell = makeElement("td", "admin-empty", "Chưa có dữ liệu.");
+    cell.colSpan = columns;
+    row.append(cell);
+    tbody.append(row);
+    return;
+  }
+  rows.forEach(({ cells, search }) => {
+    const row = makeElement("tr");
+    row.dataset.search = search.toLowerCase();
+    cells.forEach(value => {
+      const cell = makeElement("td");
+      if (value instanceof Node) cell.append(value);
+      else cell.textContent = value;
+      row.append(cell);
+    });
+    tbody.append(row);
+  });
+}
+
+function planBadge(plan) {
+  const safePlan = PLAN_LABELS[plan] ? plan : "free";
+  return makeElement("span", `admin-badge ${safePlan}`, PLAN_LABELS[safePlan]);
+}
+
+function renderAdmin() {
+  const { accounts, logins, classes, planEvents } = adminData;
+  const byUid = new Map(accounts.map(account => [account.uid, account]));
+  fillAdminRows("adminAccountRows", accounts
+    .slice().sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0))
+    .map(account => ({
+      search: `${account.email} ${account.name}`,
+      cells: [account.email, account.name || "—", formatFullTime(account.lastLoginAt), String(account.loginCount || 0), formatFullTime(account.firstLoginAt)]
+    })), 5);
+  fillAdminRows("adminLoginRows", logins.map(event => ({
+    search: `${event.email} ${event.name}`,
+    cells: [formatFullTime(event.at), event.email, event.name || "—"]
+  })), 3);
+  fillAdminRows("adminClassRows", classes
+    .map(item => {
+      const owner = byUid.get(item.ownerUid);
+      return { item, email: owner ? owner.email : `UID ${item.ownerUid} (chưa có trong danh sách)` };
+    })
+    .sort((a, b) => a.email.localeCompare(b.email) || (b.item.createdAt || 0) - (a.item.createdAt || 0))
+    .map(({ item, email }) => ({
+      search: `${email} ${item.name}`,
+      cells: [email, item.name, formatFullTime(item.createdAt), item.status === "active" ? "Đang hoạt động" : "Đang xóa"]
+    })), 4);
+  const filter = document.querySelector("#adminPlanFilter")?.value || "all";
+  fillAdminRows("adminPlanRows", accounts
+    .filter(account => filter === "all"
+      || (filter === "paid" ? account.plan === "pro" || account.plan === "business" : account.plan === filter))
+    .sort((a, b) => a.email.localeCompare(b.email))
+    .map(account => ({
+      search: `${account.email} ${account.name}`,
+      cells: [account.email, planBadge(account.plan), account.planExpiresAt ? formatFullTime(account.planExpiresAt) : "Không giới hạn / không áp dụng", PLAN_SOURCE_LABELS[account.planSource] || "—", formatFullTime(account.planUpdatedAt)]
+    })), 5);
+  fillAdminRows("adminPlanEventRows", planEvents.map(event => ({
+    search: event.email,
+    cells: [formatFullTime(event.at), event.email, planBadge(event.plan), PLAN_SOURCE_LABELS[event.planSource] || "—"]
+  })), 4);
+  applyAdminFilter();
+}
+
+function applyAdminFilter() {
+  const text = (document.querySelector("#adminSearch")?.value || "").trim().toLowerCase();
+  document.querySelectorAll("#adminPage tbody tr[data-search]").forEach(row => {
+    row.hidden = Boolean(text) && !row.dataset.search.includes(text);
+  });
+}
+
+async function loadAdminData() {
+  const user = latestUser;
+  if (!isAdminAccount(user) || adminLoading) return;
+  adminLoading = true;
+  setAdminStatus("Đang tải dữ liệu...");
+  try {
+    const [accounts, logins, classes, planEvents] = await Promise.all([
+      getDocs(query(collection(firestore, "accountDirectory"), limit(1000))),
+      getDocs(query(collection(firestore, "loginEvents"), orderBy("at", "desc"), limit(300))),
+      getDocs(query(collection(firestore, "classes"), limit(1000))),
+      getDocs(query(collection(firestore, "planEvents"), orderBy("at", "desc"), limit(300)))
+    ]);
+    if (user !== latestUser) return;
+    adminData = {
+      accounts: accounts.docs.map(item => ({ uid: item.id, ...item.data() })),
+      logins: logins.docs.map(item => item.data()),
+      classes: classes.docs.map(item => ({ id: item.id, ...item.data() })),
+      planEvents: planEvents.docs.map(item => item.data())
+    };
+    renderAdmin();
+    setAdminStatus(`Đã tải ${adminData.accounts.length} tài khoản, ${adminData.classes.length} lớp học, ${adminData.logins.length} lượt đăng nhập gần nhất.`);
+  } catch (error) {
+    console.error("Admin data loading failed:", error);
+    setAdminStatus(error.code === "permission-denied"
+      ? "Firestore từ chối đọc dữ liệu quản trị. Hãy publish Firestore Rules mới và đăng nhập bằng tài khoản quản trị đã xác thực."
+      : "Không thể tải dữ liệu quản trị. Kiểm tra kết nối rồi thử lại.", true);
+  } finally {
+    adminLoading = false;
+  }
+}
+
+function resetAdmin() {
+  const navButton = document.querySelector("#adminNavButton");
+  if (navButton) navButton.hidden = true;
+  adminData = { accounts: [], logins: [], classes: [], planEvents: [] };
+  ["adminAccountRows", "adminLoginRows", "adminClassRows", "adminPlanRows", "adminPlanEventRows"].forEach(id => {
+    document.querySelector(`#${id}`)?.replaceChildren();
+  });
+}
+
+document.querySelector("#adminRefreshButton")?.addEventListener("click", loadAdminData);
+document.querySelector("#adminSearch")?.addEventListener("input", applyAdminFilter);
+document.querySelector("#adminPlanFilter")?.addEventListener("change", renderAdmin);
+document.querySelectorAll("[data-admin-tab]").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("[data-admin-tab]").forEach(tab => {
+      const active = tab === button;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-pressed", String(active));
+    });
+    document.querySelectorAll("[data-admin-panel]").forEach(panel => {
+      panel.hidden = panel.dataset.adminPanel !== button.dataset.adminTab;
+    });
+  });
+});
+window.addEventListener("hoctot:navigate", event => {
+  if (event.detail && event.detail.view === "admin") loadAdminData();
+});
+
+// ---------- Friend chat (text only) ----------
+let chatUnsubscribe = null;
+let chatFriendshipId = null;
+
+function closeChatListener() {
+  if (chatUnsubscribe) chatUnsubscribe();
+  chatUnsubscribe = null;
+  chatFriendshipId = null;
+}
+
+function resetChat() {
+  closeChatListener();
+  const modal = document.querySelector("#chatModal");
+  if (modal && !modal.hidden) {
+    modal.hidden = true;
+    if (!document.querySelector(".modal-backdrop:not([hidden])")) document.body.classList.remove("modal-open");
+  }
+}
+
+function formatChatTime(milliseconds) {
+  const date = new Date(milliseconds);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())} ${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}`;
+}
+
+function renderChatMessages(messages, uid) {
+  const list = document.querySelector("#chatMessages");
+  const empty = document.querySelector("#chatEmpty");
+  if (!list || !empty) return;
+  const stickToBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60 || !list.childElementCount;
+  list.replaceChildren();
+  messages.forEach(message => {
+    const item = makeElement("li", `chat-message ${message.senderUid === uid ? "mine" : "theirs"}`);
+    item.append(makeElement("p", "", message.text), makeElement("small", "", formatChatTime(message.createdAt)));
+    list.append(item);
+  });
+  empty.hidden = messages.length > 0;
+  if (stickToBottom) list.scrollTop = list.scrollHeight;
+}
+
+function openChat(friendshipId, friendName) {
+  const user = latestUser;
+  const friendship = friendships.get(friendshipId);
+  if (!user || !friendship || friendship.status !== "accepted") return;
+  closeChatListener();
+  chatFriendshipId = friendshipId;
+  document.querySelector("#chatTitle").textContent = friendName || "Bạn học";
+  document.querySelector("#chatMessages").replaceChildren();
+  document.querySelector("#chatEmpty").hidden = true;
+  window.HocTotApp.openModal("chatModal");
+  chatUnsubscribe = onSnapshot(
+    query(collection(firestore, "friendships", friendshipId, "messages"), orderBy("createdAt", "desc"), limit(100)),
+    snapshot => {
+      if (chatFriendshipId !== friendshipId) return;
+      renderChatMessages(snapshot.docs.map(item => item.data()).reverse(), user.uid);
+    },
+    error => {
+      console.error("Chat synchronization failed:", error);
+      if (chatFriendshipId !== friendshipId) return;
+      resetChat();
+      publishToast(error.code === "permission-denied"
+        ? "Firestore từ chối tin nhắn. Hãy publish Firestore Rules mới theo hướng dẫn trong README."
+        : "Không thể tải tin nhắn. Kiểm tra kết nối rồi thử lại.", "error");
+    }
+  );
+}
+
+async function sendChatMessage(event) {
+  event.preventDefault();
+  const user = latestUser;
+  const input = document.querySelector("#chatInput");
+  const sendButton = document.querySelector("#chatSendButton");
+  const text = input.value.trim();
+  const friendship = chatFriendshipId ? friendships.get(chatFriendshipId) : null;
+  if (!user || !text || !friendship || friendship.status !== "accepted") return;
+  if (text.length > 1000) {
+    publishToast("Tin nhắn tối đa 1000 ký tự.", "error");
+    return;
+  }
+  sendButton.disabled = true;
+  try {
+    await setDoc(doc(collection(firestore, "friendships", chatFriendshipId, "messages")), {
+      senderUid: user.uid,
+      text,
+      createdAt: Date.now()
+    });
+    input.value = "";
+  } catch (error) {
+    console.error("Sending chat message failed:", error);
+    publishToast(error.code === "permission-denied"
+      ? "Không gửi được tin nhắn. Kiểm tra đồng hồ thiết bị và Firestore Rules."
+      : "Không thể gửi tin nhắn. Thử lại sau.", "error");
+  } finally {
+    sendButton.disabled = false;
+    input.focus();
+  }
+}
+
+document.querySelector("#chatForm")?.addEventListener("submit", sendChatMessage);
+const chatModalElement = document.querySelector("#chatModal");
+if (chatModalElement) {
+  new MutationObserver(() => {
+    if (chatModalElement.hidden) closeChatListener();
+  }).observe(chatModalElement, { attributes: true, attributeFilter: ["hidden"] });
+}
+
 function failAuthState() {
   stopCloudSync();
   stopFriendSync();
   stopClassroomSync();
   stopPlanSync();
+  resetAdmin();
   if (window.HocTotApp) window.HocTotApp.stop();
   appView.hidden = true;
   authView.hidden = false;
@@ -1812,6 +2170,14 @@ async function applyAuthState(user) {
     };
     window.HocTotApp.start(account);
     updatePlanLimitHints();
+    const adminNavButton = document.querySelector("#adminNavButton");
+    if (adminNavButton) adminNavButton.hidden = !isAdminAccount(user);
+    recordAccount(user, {
+      plan,
+      planExpiresAt: isGiftPlanAccount(user) ? 0 : planExpiresAt,
+      planSource: isGiftPlanAccount(user) ? "gift" : (plan === "free" ? "free" : "claim"),
+      isLogin: true
+    });
     if (isGiftPlanAccount(user)) startGiftPlanSync(user.uid);
     startCloudSync(user.uid);
     startFriendSync(user.uid);
@@ -1833,6 +2199,7 @@ async function applyAuthState(user) {
   stopCloudSync();
   stopFriendSync();
   stopClassroomSync();
+  resetAdmin();
   latestPlan = "free";
   window.HocTotApp.stop();
   appView.hidden = true;

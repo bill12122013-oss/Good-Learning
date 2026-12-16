@@ -1672,8 +1672,10 @@
       classrooms: "#classroomsPage",
       leaderboard: "#leaderboardPage",
       analytics: "#analyticsPage",
-      profile: "#profilePage"
+      profile: "#profilePage",
+      admin: "#adminPage"
     };
+    if (view === "admin" && $("#adminNavButton").hidden) view = "dashboard";
     Object.entries(pages).forEach(([name, selector]) => { $(selector).hidden = name !== view; });
     $$(".nav-item").forEach(button => button.classList.toggle("active", button.dataset.view === view));
     const labels = {
@@ -1684,11 +1686,13 @@
       classrooms: "Lớp học",
       leaderboard: "Bảng xếp hạng",
       analytics: "Thống kê",
-      profile: "Hồ sơ cá nhân"
+      profile: "Hồ sơ cá nhân",
+      admin: "Quản trị"
     };
     $("#breadcrumbCurrent").textContent = labels[view] || labels.dashboard;
     $(".search-box").hidden = view !== "dashboard" && view !== "assignments";
     if (view === "leaderboard") requestLeaderboard();
+    window.dispatchEvent(new CustomEvent("hoctot:navigate", { detail: { view } }));
     setMobileMenuOpen(false);
     window.scrollTo(0, 0);
   }
@@ -2273,6 +2277,7 @@
     hasProAccess,
     getPlanLimits,
     setPlan: setAccountPlan,
+    openModal,
     getDisplayName: () => currentUser ? currentUser.name : "Bạn học",
     getGamificationSummary,
     getCloudData: () => cloudDataFor(currentUser),

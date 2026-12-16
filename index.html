@@ -55,6 +55,7 @@
         <button type="button" class="nav-item" data-view="leaderboard"><span class="nav-icon">🏆</span> Thi đua</button>
         <button type="button" class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
         <button type="button" class="nav-item" data-view="profile"><span class="nav-icon">◉</span> Hồ sơ cá nhân</button>
+        <button type="button" class="nav-item" data-view="admin" id="adminNavButton" hidden><span class="nav-icon">🛡️</span> Quản trị</button>
       </nav>
       <div class="sidebar-spacer"></div>
       <div class="pro-card">
@@ -331,6 +332,38 @@
         </section>
       </section>
 
+      <section class="page-content secondary-page" id="adminPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">CHỈ DÀNH CHO QUẢN TRỊ VIÊN</span><h1>Quản trị <span>🛡️</span></h1><p class="welcome-subtitle">Xem tài khoản đã đăng nhập, lớp học đã tạo và gói đang dùng.</p></div><button type="button" class="button button-soft" id="adminRefreshButton">Làm mới dữ liệu</button></div>
+        <section class="panel admin-panel">
+          <div class="admin-toolbar">
+            <div class="admin-tabs" role="group" aria-label="Mục quản trị">
+              <button type="button" class="admin-tab active" data-admin-tab="logins" aria-pressed="true">Đăng nhập</button>
+              <button type="button" class="admin-tab" data-admin-tab="classes" aria-pressed="false">Lớp học</button>
+              <button type="button" class="admin-tab" data-admin-tab="plans" aria-pressed="false">Gói đã mua</button>
+            </div>
+            <input class="text-input admin-search" id="adminSearch" type="search" placeholder="Lọc theo email hoặc tên..." aria-label="Lọc theo email hoặc tên">
+          </div>
+          <p class="admin-status" id="adminStatus" role="status">Chưa tải dữ liệu.</p>
+          <div class="admin-section" data-admin-panel="logins">
+            <h2>Tài khoản đã đăng nhập</h2>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">Email</th><th scope="col">Tên</th><th scope="col">Đăng nhập gần nhất</th><th scope="col">Số lần</th><th scope="col">Đăng nhập đầu tiên</th></tr></thead><tbody id="adminAccountRows"></tbody></table></div>
+            <h2>Lịch sử đăng nhập gần đây</h2>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">Thời gian</th><th scope="col">Email</th><th scope="col">Tên</th></tr></thead><tbody id="adminLoginRows"></tbody></table></div>
+          </div>
+          <div class="admin-section" data-admin-panel="classes" hidden>
+            <h2>Lớp học theo tài khoản tạo</h2>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">Tài khoản tạo lớp</th><th scope="col">Tên lớp</th><th scope="col">Ngày tạo</th><th scope="col">Trạng thái</th></tr></thead><tbody id="adminClassRows"></tbody></table></div>
+          </div>
+          <div class="admin-section" data-admin-panel="plans" hidden>
+            <div class="admin-plan-head"><h2>Gói của từng tài khoản</h2><select class="text-input admin-plan-filter" id="adminPlanFilter" aria-label="Lọc theo gói"><option value="all">Tất cả gói</option><option value="paid">Pro và Business</option><option value="pro">Pro</option><option value="business">Business</option><option value="free">Miễn phí</option></select></div>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">Email</th><th scope="col">Gói</th><th scope="col">Hết hạn</th><th scope="col">Nguồn</th><th scope="col">Cập nhật</th></tr></thead><tbody id="adminPlanRows"></tbody></table></div>
+            <h2>Lịch sử đổi gói</h2>
+            <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">Thời gian</th><th scope="col">Email</th><th scope="col">Gói</th><th scope="col">Nguồn</th></tr></thead><tbody id="adminPlanEventRows"></tbody></table></div>
+            <p class="admin-note">Gói do trình duyệt của từng tài khoản báo lên khi đăng nhập hoặc đổi gói. Thanh toán trực tuyến chưa tích hợp, nên mục này chưa phải bằng chứng giao dịch.</p>
+          </div>
+        </section>
+      </section>
+
       <section class="page-content secondary-page" id="analyticsPage" hidden>
         <div class="welcome-row secondary-welcome"><div><span class="eyebrow">NHÌN LẠI HÀNH TRÌNH HỌC TẬP</span><h1>Thống kê học tập <span>📈</span></h1><p class="welcome-subtitle">Xem môn học nổi bật và thời lượng bạn học mỗi ngày.</p></div></div>
         <div id="analyticsContent">
@@ -429,6 +462,18 @@
         <label class="field-label" for="timetableNote">Ghi chú <span class="optional">(không bắt buộc)</span></label>
         <input class="text-input" id="timetableNote" type="text" maxlength="120" placeholder="Ví dụ: mang sách bài tập">
         <div class="modal-actions"><button class="button button-ghost" type="button" data-close-modal>Để sau</button><button class="button button-primary" type="submit" id="saveTimetableButton">Thêm vào thời khóa biểu</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="chatModal" hidden>
+    <section class="modal-card chat-card" role="dialog" aria-modal="true" aria-labelledby="chatTitle">
+      <div class="modal-heading"><div><span class="eyebrow">NHẮN TIN</span><h2 id="chatTitle">Bạn học</h2><p>Chỉ gửi được tin nhắn văn bản, không gửi ảnh hoặc video.</p></div><button class="modal-close" type="button" data-close-modal aria-label="Đóng">×</button></div>
+      <ul class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Tin nhắn"></ul>
+      <p class="chat-empty" id="chatEmpty">Chưa có tin nhắn. Hãy gửi lời chào đầu tiên!</p>
+      <form class="chat-form" id="chatForm" autocomplete="off">
+        <input class="text-input" id="chatInput" type="text" maxlength="1000" placeholder="Nhập tin nhắn..." aria-label="Tin nhắn" required>
+        <button class="button button-primary" type="submit" id="chatSendButton">Gửi</button>
       </form>
     </section>
   </div>
