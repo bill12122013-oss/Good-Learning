@@ -27,11 +27,13 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { uploadPostMedia } from "./cloudinary.js";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js";
 import firebaseConfig from "./firebase-config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const firestore = getFirestore(firebaseApp);
+const storage = getStorage(firebaseApp);
 const authView = document.querySelector("#authView");
 const appView = document.querySelector("#appView");
 const authFormPanel = document.querySelector("#authFormPanel");
@@ -2438,6 +2440,177 @@ document.querySelectorAll("[data-admin-tab]").forEach(button => {
 window.addEventListener("hoctot:navigate", event => {
   if (event.detail && event.detail.view === "admin") loadAdminData();
 });
+
+// ---------- Thư viện tài liệu ----------
+const MATERIAL_MAX_BYTES = 15 * 1024 * 1024;
+let materialCache = [];
+let materialLoading = false;
+let materialSearchTerm = "";
+let materialSubjectFilter = "all";
+
+function materialStatus(message, isError = false) {
+  const node = document.querySelector("#materialStatus");
+  if (!node) return;
+  node.textContent = message;
+  node.dataset.error = String(isError);
+}
+
+function renderMaterials() {
+  const list = document.querySelector("#materialList");
+  const empty = document.querySelector("#materialEmpty");
+  if (!list || !empty) return;
+  const needle = materialSearchTerm.trim().toLocaleLowerCase("vi");
+  const visible = materialCache.filter(item =>
+    (materialSubjectFilter === "all" || item.subject === materialSubjectFilter)
+    && (!needle || `${item.title} ${item.description || ""} ${item.subject} ${item.authorName}`.toLocaleLowerCase("vi").includes(needle))
+  );
+  list.replaceChildren();
+  visible.forEach(item => {
+    const card = document.createElement("article");
+    card.className = "panel material-card";
+    const heading = document.createElement("div");
+    heading.className = "material-card-heading";
+    const title = document.createElement("h3");
+    title.textContent = item.title;
+    const subject = document.createElement("span");
+    subject.className = "material-subject";
+    subject.textContent = item.subject;
+    heading.append(title, subject);
+    const description = document.createElement("p");
+    description.className = "material-description";
+    description.textContent = item.description || "Chưa có mô tả.";
+    const meta = document.createElement("p");
+    meta.className = "material-meta";
+    const dateText = item.createdAt ? new Date(item.createdAt).toLocaleDateString("vi-VN") : "Vừa đăng";
+    meta.textContent = `${item.authorName || "Thành viên"} · Lớp ${item.grade || "Chưa rõ"} · ${dateText} · ${formatMaterialSize(item.fileSize || 0)}`;
+    const actions = document.createElement("div");
+    actions.className = "material-actions";
+    if (item.downloadUrl) {
+      const open = document.createElement("a");
+      open.className = "button button-soft";
+      open.href = item.downloadUrl;
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+      open.textContent = "Xem tài liệu";
+      const download = document.createElement("a");
+      download.className = "button button-soft";
+      download.href = item.downloadUrl;
+      download.download = item.fileName || "tai-lieu.pdf";
+      download.textContent = "Tải xuống";
+      actions.append(open, download);
+    } else {
+      const unavailable = document.createElement("span");
+      unavailable.className = "material-meta";
+      unavailable.textContent = "File hiện không khả dụng.";
+      actions.append(unavailable);
+    }
+    if (latestUser && item.authorUid === latestUser.uid) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "button material-delete";
+      remove.textContent = "Xóa";
+      remove.addEventListener("click", () => deleteMaterial(item));
+      actions.append(remove);
+    }
+    card.append(heading, description, meta, actions);
+    list.append(card);
+  });
+  empty.hidden = visible.length > 0;
+  if (!visible.length) empty.textContent = materialCache.length ? "Không tìm thấy tài liệu phù hợp." : "Chưa có tài liệu nào. Hãy đăng tài liệu đầu tiên nhé!";
+}
+
+function formatMaterialSize(bytes) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+async function loadMaterials() {
+  if (!latestUser || materialLoading) return;
+  materialLoading = true;
+  materialStatus("Đang tải thư viện...");
+  try {
+    const snapshot = await getDocs(query(collection(firestore, "studyMaterials"), where("visibility", "==", "public"), orderBy("createdAt", "desc"), limit(100)));
+    materialCache = await Promise.all(snapshot.docs.map(async item => {
+      const data = item.data();
+      let downloadUrl = "";
+      try { downloadUrl = await getDownloadURL(storageRef(storage, data.storagePath)); } catch (error) { console.warn("Material file unavailable:", item.id, error); }
+      return { id: item.id, ...data, downloadUrl };
+    }));
+    renderMaterials();
+    materialStatus(`Đã tải ${materialCache.length} tài liệu.`);
+  } catch (error) {
+    console.error("Load study materials failed:", error);
+    materialStatus(error.code === "permission-denied" ? "Firestore từ chối truy cập. Hãy triển khai Firestore Rules mới." : "Không tải được thư viện. Kiểm tra kết nối hoặc cấu hình Firebase.", true);
+  } finally {
+    materialLoading = false;
+  }
+}
+
+async function submitMaterial(event) {
+  event.preventDefault();
+  if (!latestUser) return materialStatus("Mày cần đăng nhập để đăng tài liệu.", true);
+  const form = event.currentTarget;
+  const title = form.elements.materialTitle.value.trim();
+  const description = form.elements.materialDescription.value.trim();
+  const subject = form.elements.materialSubject.value;
+  const grade = form.elements.materialGrade.value;
+  const file = form.elements.materialFile.files?.[0];
+  if (!title || !subject || !grade || !file) return materialStatus("Hãy nhập đủ thông tin và chọn file PDF.", true);
+  if (file.type !== "application/pdf" || !file.name.toLowerCase().endsWith(".pdf")) return materialStatus("Hiện tại chỉ hỗ trợ file PDF.", true);
+  if (file.size <= 0 || file.size > MATERIAL_MAX_BYTES) return materialStatus("File phải lớn hơn 0 và không vượt quá 15 MB.", true);
+  const submit = form.querySelector("button[type=submit]");
+  submit.disabled = true;
+  materialStatus("Đang tải file lên Firebase Storage...");
+  let uploadedRef = null;
+  try {
+    const materialDoc = doc(collection(firestore, "studyMaterials"));
+    const baseName = file.name.replace(/\.pdf$/i, "").replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-95) || "tai-lieu";
+    const safeName = `${baseName}.pdf`;
+    const storagePath = `studyMaterials/${latestUser.uid}/${materialDoc.id}/${safeName}`;
+    uploadedRef = storageRef(storage, storagePath);
+    await uploadBytes(uploadedRef, file, { contentType: "application/pdf", customMetadata: { ownerUid: latestUser.uid } });
+    const profile = await getDoc(doc(firestore, "users", latestUser.uid));
+    const profileData = profile.exists() ? profile.data() : {};
+    const authorName = profileData.name || latestUser.displayName || latestUser.email?.split("@")[0] || "Thành viên";
+    await setDoc(materialDoc, {
+      title, description, subject, grade,
+      fileName: safeName, fileSize: file.size, fileType: "application/pdf",
+      storagePath,
+      authorUid: latestUser.uid, authorName,
+      createdAt: Date.now(), visibility: "public"
+    });
+    form.reset();
+    materialStatus("Đăng tài liệu thành công! Tài liệu đã công khai trong thư viện.");
+    await loadMaterials();
+  } catch (error) {
+    console.error("Publish study material failed:", error);
+    if (uploadedRef) await deleteObject(uploadedRef).catch(() => {});
+    materialStatus(error.code === "storage/unauthorized" || error.code === "permission-denied" ? "Firebase từ chối tải lên/ghi dữ liệu. Kiểm tra Storage Rules và Firestore Rules." : "Đăng tài liệu thất bại. Kiểm tra Firebase Storage đã được bật và thử lại.", true);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function deleteMaterial(item) {
+  if (!latestUser || item.authorUid !== latestUser.uid) return materialStatus("Mày không có quyền xóa tài liệu này.", true);
+  if (!window.confirm(`Xóa tài liệu “${item.title}”?`)) return;
+  try {
+    await deleteDoc(doc(firestore, "studyMaterials", item.id));
+    if (item.storagePath) await deleteObject(storageRef(storage, item.storagePath)).catch(error => console.warn("Storage cleanup failed:", error));
+    materialCache = materialCache.filter(material => material.id !== item.id);
+    renderMaterials();
+    materialStatus("Đã xóa tài liệu.");
+  } catch (error) {
+    console.error("Delete study material failed:", error);
+    materialStatus("Không thể xóa tài liệu. Kiểm tra quyền truy cập.", true);
+  }
+}
+
+document.querySelector("#materialForm")?.addEventListener("submit", submitMaterial);
+document.querySelector("#materialSearch")?.addEventListener("input", event => { materialSearchTerm = event.target.value; renderMaterials(); });
+document.querySelector("#materialSubjectFilter")?.addEventListener("change", event => { materialSubjectFilter = event.target.value; renderMaterials(); });
+window.addEventListener("hoctot:navigate", event => { if (event.detail?.view === "materials") loadMaterials(); });
+window.addEventListener("hoctot:materials-refresh", () => loadMaterials());
+document.querySelector("#materialRefreshButton")?.addEventListener("click", loadMaterials);
 
 // ---------- Friend chat (text only) ----------
 let chatUnsubscribe = null;

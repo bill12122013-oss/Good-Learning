@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    match /studyMaterials/{userId}/{materialId}/{fileName} {
+      // Thành viên đã đăng nhập có thể đọc tài liệu được chia sẻ trong thư viện.
+      allow read: if signedIn();
+
+      // Chỉ chủ tài khoản được tải PDF lên đúng thư mục UID của mình.
+      // Giới hạn 15 MB và kiểm tra MIME type ở máy chủ Storage.
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && fileName.matches('.*\\.pdf')
+        && request.resource.size > 0
+        && request.resource.size <= 15 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+
+      // Không cho ghi đè file hoặc đổi metadata sau khi tải lên.
+      allow update: if false;
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
+  }
+}

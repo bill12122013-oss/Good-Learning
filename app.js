@@ -1718,10 +1718,10 @@ const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-V
       subjects: "#subjectsPage",
       assignments: "#assignmentsPage",
       calendar: "#calendarPage",
+      materials: "#materialsPage",
       classrooms: "#classroomsPage",
       leaderboard: "#leaderboardPage",
       analytics: "#analyticsPage",
-      marketplace: "#marketplacePage",
       profile: "#profilePage",
       admin: "#adminPage"
     };
@@ -1733,10 +1733,10 @@ const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-V
       subjects: "Môn học",
       assignments: "Bài tập",
       calendar: "Lịch học",
+      materials: "Thư viện tài liệu",
       classrooms: "Lớp học",
       leaderboard: "Bảng xếp hạng",
       analytics: "Thống kê",
-      marketplace: "Góc học tập",
       profile: "Hồ sơ cá nhân",
       admin: "Quản trị"
     };
