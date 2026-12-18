@@ -823,3 +823,42 @@ small {
 .chat-empty { margin: 10px 0 0; color: #a1a2b0; font-size: 10px; text-align: center; }
 .chat-form { display: flex; gap: 8px; margin-top: 12px; }
 .chat-form .text-input { flex: 1; }
+.language-toggle { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--paper); font: 700 11px Manrope, sans-serif; cursor: pointer; }
+.language-toggle:hover { color: var(--purple); border-color: #d8d2fa; background: #f8f6ff; }
+.auth-language-toggle { position: absolute; top: 14px; right: 14px; z-index: 2; }
+.auth-card { position: relative; }
+.leaderboard-badges { display: block; margin-top: 2px; font-size: 11px; letter-spacing: 1px; }
+.referral-panel { margin-top: 18px; }
+.referral-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.referral-box { display: grid; align-content: start; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #fafafc; }
+.referral-box small { color: #9c9eac; font-size: 10px; }
+.referral-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.referral-code-row .text-input { flex: 1; min-width: 120px; }
+.referral-code { padding: 8px 12px; border-radius: 9px; color: var(--purple-dark); background: var(--purple-light); font: 800 17px Manrope, sans-serif; letter-spacing: 3px; }
+.classroom-board-panel, .classroom-qa-panel, .classroom-stats-panel { margin-top: 18px; }
+.board-pin-option { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+.classroom-board-list, .classroom-qa-list { display: grid; gap: 10px; margin-top: 12px; }
+.board-item { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.board-item.pinned { border-color: #d8d2fa; background: #faf9ff; }
+.board-item p { margin: 0; color: #414355; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.board-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #9c9eac; font-size: 10px; }
+.board-pin-tag { padding: 2px 7px; border-radius: 6px; color: var(--purple-dark); background: var(--purple-light); font-weight: 800; }
+.board-item-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.qa-answer { padding: 10px 12px; border-left: 3px solid var(--green); border-radius: 6px; background: #f2faf6; }
+.qa-answer strong { display: block; margin-bottom: 3px; color: var(--green); font-size: 10px; }
+.qa-answer-form { display: flex; gap: 8px; }
+.qa-answer-form .text-input { flex: 1; }
+.class-stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
+.class-stat-tile { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fafafc; }
+.class-stat-tile strong { font: 800 20px Manrope, sans-serif; }
+.class-stat-tile span { color: var(--muted); font-size: 10px; }
+.class-stat-tile.alert strong { color: #b24a5a; }
+.class-stat-members { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.class-stat-row { display: grid; grid-template-columns: minmax(90px, 1.2fr) minmax(80px, 2fr) auto; align-items: center; gap: 10px; font-size: 11px; }
+.class-stat-track { height: 8px; overflow: hidden; border-radius: 99px; background: #eeeef4; }
+.class-stat-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #8fd0b4, var(--green)); }
+.class-stat-row.needs-help .class-stat-track span { background: linear-gradient(90deg, #e9a3ad, #b24a5a); }
+.class-stat-flag { padding: 2px 7px; border-radius: 6px; color: #b24a5a; background: #fdeef0; font-size: 9px; font-weight: 800; white-space: nowrap; }
+.class-stat-missing { display: grid; gap: 6px; margin-top: 14px; color: #5b5d70; font-size: 11px; }
+.class-stat-missing p { margin: 0; }
+@media (max-width: 560px) { .class-stat-row { grid-template-columns: 1fr; gap: 4px; } }

@@ -66,6 +66,18 @@ const classroomSubmissionData = new Map();
 const classroomPosts = new Map();
 let classroomPostsUnsubscribe = null;
 let classroomPostPreviewUrl = "";
+let classroomAnnouncementsUnsubscribe = null;
+let classroomQuestionsUnsubscribe = null;
+const classroomAnnouncements = new Map();
+const classroomQuestions = new Map();
+let referralSyncUid = null;
+let referralCode = "";
+let referralRedeemed = false;
+let referralInviteCount = 0;
+let referralRedeemedUnsubscribe = null;
+let referralInvitesUnsubscribe = null;
+const REFERRAL_XP = 50;
+const REFERRAL_MAX_REWARDED = 10;
 let friendshipUnsubscribe = null;
 let friendshipSyncUid = null;
 const friendships = new Map();
@@ -314,11 +326,12 @@ async function syncPublicProfile(uid) {
     weeklyXp: summary.weeklyXp,
     monthlyXp: summary.monthlyXp,
     weekKey: summary.weekKey,
-    monthKey: summary.monthKey
+    monthKey: summary.monthKey,
+    ...app.getPublicBadgeInfo()
   };
   const snapshot = await getDoc(profileRef);
   if (!snapshot.exists()
-    || Object.entries(profile).some(([key, value]) => snapshot.data()[key] !== value)) {
+    || Object.entries(profile).some(([key, value]) => stableStringify(snapshot.data()[key]) !== stableStringify(value))) {
     await setDoc(profileRef, profile);
   }
 }
@@ -366,7 +379,9 @@ async function loadLeaderboard(detail) {
         weeklyXp: Number.isSafeInteger(data.weeklyXp) && data.weeklyXp >= 0 ? data.weeklyXp : 0,
         monthlyXp: Number.isSafeInteger(data.monthlyXp) && data.monthlyXp >= 0 ? data.monthlyXp : 0,
         weekKey: typeof data.weekKey === "string" ? data.weekKey : "",
-        monthKey: typeof data.monthKey === "string" ? data.monthKey : ""
+        monthKey: typeof data.monthKey === "string" ? data.monthKey : "",
+        title: typeof data.title === "string" ? data.title.slice(0, 40) : "",
+        badges: Array.isArray(data.badges) ? data.badges.filter(id => typeof id === "string").slice(0, 16) : []
       };
     }));
     if (requestToken !== leaderboardRequestToken || user !== latestUser) return;
@@ -821,6 +836,12 @@ function stopClassroomDetailSync() {
   classroomAssignmentsUnsubscribe = null;
   if (classroomPostsUnsubscribe) classroomPostsUnsubscribe();
   classroomPostsUnsubscribe = null;
+  if (classroomAnnouncementsUnsubscribe) classroomAnnouncementsUnsubscribe();
+  classroomAnnouncementsUnsubscribe = null;
+  if (classroomQuestionsUnsubscribe) classroomQuestionsUnsubscribe();
+  classroomQuestionsUnsubscribe = null;
+  classroomAnnouncements.clear();
+  classroomQuestions.clear();
   classroomAssignmentSubscriptions.forEach(unsubscribe => unsubscribe());
   classroomAssignmentSubscriptions.clear();
   classroomAssignments.clear();
@@ -898,6 +919,26 @@ function openClassroomDetail(classId) {
     },
     error => reportClassroomError(error, "tải bài chia sẻ")
   );
+  classroomAnnouncementsUnsubscribe = onSnapshot(
+    collection(firestore, "classes", classId, "announcements"),
+    snapshot => {
+      if (generation !== classroomDetailGeneration || selectedClassroomId !== classId) return;
+      classroomAnnouncements.clear();
+      snapshot.docs.forEach(item => classroomAnnouncements.set(item.id, { id: item.id, ...item.data() }));
+      renderClassroomBoard();
+    },
+    error => reportClassroomError(error, "tải bảng thông báo")
+  );
+  classroomQuestionsUnsubscribe = onSnapshot(
+    collection(firestore, "classes", classId, "questions"),
+    snapshot => {
+      if (generation !== classroomDetailGeneration || selectedClassroomId !== classId) return;
+      classroomQuestions.clear();
+      snapshot.docs.forEach(item => classroomQuestions.set(item.id, { id: item.id, ...item.data() }));
+      renderClassroomBoard();
+    },
+    error => reportClassroomError(error, "tải hỏi đáp")
+  );
 }
 
 function formatClassroomPostDate(timestamp) {
@@ -970,6 +1011,8 @@ function renderClassroomDetail() {
     ? "Theo dõi tiến độ hoàn thành của từng thành viên."
     : "Đánh dấu hoàn thành khi bạn đã làm xong bài.";
   renderClassroomPosts();
+  renderClassroomBoard();
+  renderClassroomStats(classroom, isOwner);
 
   if (isOwner) {
     const membersList = document.querySelector("#classroomDetailMembers");
@@ -1053,6 +1096,327 @@ function renderClassroomDetail() {
       card.append(actions);
     }
     assignmentsList.append(card);
+  });
+}
+
+function classroomAuthorName(classId) {
+  const member = ((classroomData.get(classId) || {}).members || []).find(item => item.uid === classroomSyncUid);
+  return (member && member.name) || window.HocTotApp.getDisplayName();
+}
+
+async function createClassAnnouncement(classId, text, pinned) {
+  const user = latestUser;
+  if (!user || !text.trim()) return;
+  await setDoc(doc(collection(firestore, "classes", classId, "announcements")), {
+    text: text.trim().slice(0, 500),
+    pinned: Boolean(pinned),
+    authorUid: user.uid,
+    authorName: classroomAuthorName(classId),
+    createdAt: Date.now()
+  });
+}
+
+async function createClassQuestion(classId, text) {
+  const user = latestUser;
+  if (!user || !text.trim()) return;
+  await setDoc(doc(collection(firestore, "classes", classId, "questions")), {
+    text: text.trim().slice(0, 500),
+    authorUid: user.uid,
+    authorName: classroomAuthorName(classId),
+    createdAt: Date.now()
+  });
+}
+
+async function answerClassQuestion(classId, questionId, answer) {
+  const user = latestUser;
+  if (!user || !answer.trim()) return;
+  await updateDoc(doc(firestore, "classes", classId, "questions", questionId), {
+    answer: answer.trim().slice(0, 1000),
+    answeredBy: user.uid,
+    answeredAt: Date.now()
+  });
+}
+
+function renderClassroomBoard() {
+  const classroom = classroomData.get(selectedClassroomId);
+  const announcementList = document.querySelector("#classAnnouncementList");
+  const questionList = document.querySelector("#classQuestionList");
+  if (!classroom || !announcementList || !questionList) return;
+  const isOwner = classroom.ownerUid === classroomSyncUid;
+  document.querySelector("#classAnnouncementForm").hidden = !isOwner;
+  document.querySelector("#classQuestionHint").textContent = isOwner
+    ? "Trả lời câu hỏi của thành viên. Câu trả lời hiển thị cho cả lớp."
+    : "Đặt câu hỏi cho chủ lớp. Câu trả lời hiển thị cho cả lớp.";
+
+  const announcements = Array.from(classroomAnnouncements.values())
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  document.querySelector("#emptyClassAnnouncements").hidden = announcements.length > 0;
+  announcementList.replaceChildren(...announcements.map(item => {
+    const card = makeElement("article", `board-item${item.pinned ? " pinned" : ""}`);
+    if (item.pinned) card.append(makeElement("span", "board-pin-tag", "📌 Ghim"));
+    card.append(makeElement("p", "", item.text || ""));
+    card.append(makeElement("div", "board-item-meta", `${item.authorName || "Chủ lớp"} · ${formatClassroomPostDate(item.createdAt)}`));
+    if (isOwner) {
+      const actions = makeElement("div", "board-item-actions");
+      const pinButton = makeElement("button", "button button-ghost", item.pinned ? "Bỏ ghim" : "Ghim");
+      pinButton.type = "button";
+      pinButton.dataset.classAction = "toggle-pin";
+      pinButton.dataset.announcementId = item.id;
+      const deleteButton = makeElement("button", "button button-ghost", "Xóa");
+      deleteButton.type = "button";
+      deleteButton.dataset.classAction = "delete-announcement";
+      deleteButton.dataset.announcementId = item.id;
+      actions.append(pinButton, deleteButton);
+      card.append(actions);
+    }
+    return card;
+  }));
+
+  const draftAnswers = new Map(Array.from(questionList.querySelectorAll("[data-answer-form] input")).map(input => [input.closest("form").dataset.questionId, input.value]));
+  const questions = Array.from(classroomQuestions.values())
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  document.querySelector("#emptyClassQuestions").hidden = questions.length > 0;
+  questionList.replaceChildren(...questions.map(item => {
+    const card = makeElement("article", "board-item");
+    card.append(makeElement("p", "", item.text || ""));
+    card.append(makeElement("div", "board-item-meta", `${item.authorName || "Thành viên"} · ${formatClassroomPostDate(item.createdAt)}`));
+    if (item.answer) {
+      const answer = makeElement("div", "qa-answer");
+      answer.append(makeElement("strong", "", "Trả lời từ chủ lớp"), makeElement("p", "", item.answer));
+      card.append(answer);
+    } else if (isOwner) {
+      const form = makeElement("form", "qa-answer-form");
+      form.dataset.answerForm = "true";
+      form.dataset.questionId = item.id;
+      const input = makeElement("input", "text-input");
+      input.type = "text";
+      input.maxLength = 1000;
+      input.placeholder = "Nhập câu trả lời...";
+      input.required = true;
+      input.value = draftAnswers.get(item.id) || "";
+      const submit = makeElement("button", "button button-primary", "Trả lời");
+      submit.type = "submit";
+      form.append(input, submit);
+      card.append(form);
+    } else {
+      card.append(makeElement("div", "board-item-meta", "Đang chờ chủ lớp trả lời"));
+    }
+    if (isOwner || item.authorUid === classroomSyncUid) {
+      const actions = makeElement("div", "board-item-actions");
+      const deleteButton = makeElement("button", "button button-ghost", "Xóa câu hỏi");
+      deleteButton.type = "button";
+      deleteButton.dataset.classAction = "delete-question";
+      deleteButton.dataset.questionId = item.id;
+      actions.append(deleteButton);
+      card.append(actions);
+    }
+    return card;
+  }));
+}
+
+function renderClassroomStats(classroom, isOwner) {
+  const panel = document.querySelector("#classroomStatsPanel");
+  if (!panel) return;
+  panel.hidden = !isOwner;
+  if (!isOwner) return;
+  const members = (classroom.members || []).filter(member => member.uid !== classroom.ownerUid);
+  const assignments = Array.from(classroomAssignments.values());
+  const empty = document.querySelector("#emptyClassStats");
+  const tiles = document.querySelector("#classStatTiles");
+  const memberList = document.querySelector("#classStatMembers");
+  const missing = document.querySelector("#classStatMissing");
+  const hasData = members.length > 0 && assignments.length > 0;
+  empty.hidden = hasData;
+  tiles.hidden = memberList.hidden = missing.hidden = !hasData;
+  if (!hasData) {
+    empty.querySelector("small").textContent = members.length
+      ? "Giao bài đầu tiên để theo dõi tiến độ cả lớp."
+      : "Mời thành viên tham gia lớp để xem thống kê.";
+    return;
+  }
+  const now = new Date();
+  const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const isDone = (assignmentId, uid) => Boolean((classroomSubmissionData.get(assignmentId) || new Map()).get(uid)?.completed);
+  const isOverdue = assignment => Boolean(assignment.dueDate) && assignment.dueDate < today;
+  const rows = members.map(member => {
+    const done = assignments.filter(assignment => isDone(assignment.id, member.uid)).length;
+    const overdue = assignments.filter(assignment => isOverdue(assignment) && !isDone(assignment.id, member.uid)).length;
+    const rate = done / assignments.length;
+    return { member, done, overdue, rate, needsHelp: overdue >= 2 || (overdue >= 1 && rate < 0.5) };
+  }).sort((a, b) => a.rate - b.rate || b.overdue - a.overdue);
+  const totalDone = rows.reduce((sum, row) => sum + row.done, 0);
+  const overallRate = Math.round((totalDone / (members.length * assignments.length)) * 100);
+  const helpCount = rows.filter(row => row.needsHelp).length;
+  const notSubmitted = members.length * assignments.length - totalDone;
+
+  const makeTile = (value, label, alert = false) => {
+    const tile = makeElement("div", `class-stat-tile${alert ? " alert" : ""}`);
+    tile.append(makeElement("strong", "", value), makeElement("span", "", label));
+    return tile;
+  };
+  tiles.replaceChildren(
+    makeTile(`${overallRate}%`, "Tỷ lệ hoàn thành cả lớp"),
+    makeTile(String(assignments.length), "Bài đã giao"),
+    makeTile(String(notSubmitted), "Lượt bài chưa nộp", notSubmitted > 0),
+    makeTile(String(helpCount), "Học sinh cần hỗ trợ", helpCount > 0)
+  );
+  memberList.replaceChildren(...rows.map(row => {
+    const item = makeElement("li", `class-stat-row${row.needsHelp ? " needs-help" : ""}`);
+    const track = makeElement("div", "class-stat-track");
+    const bar = makeElement("span");
+    bar.style.width = `${Math.round(row.rate * 100)}%`;
+    track.append(bar);
+    const detail = makeElement("span", "", `${row.done}/${assignments.length} bài`);
+    item.append(makeElement("strong", "", row.member.name || "Thành viên"), track, detail);
+    if (row.needsHelp) item.append(makeElement("span", "class-stat-flag", `Cần hỗ trợ · ${row.overdue} bài quá hạn`));
+    return item;
+  }));
+  const missingLines = assignments
+    .map(assignment => ({
+      assignment,
+      names: members.filter(member => !isDone(assignment.id, member.uid)).map(member => member.name || "Thành viên")
+    }))
+    .filter(entry => entry.names.length > 0)
+    .sort((a, b) => Number(isOverdue(b.assignment)) - Number(isOverdue(a.assignment)))
+    .slice(0, 5)
+    .map(({ assignment, names }) => {
+      const shown = names.slice(0, 5).join(", ");
+      const more = names.length > 5 ? ` và ${names.length - 5} người khác` : "";
+      return makeElement("p", "", `${assignment.title}${isOverdue(assignment) ? " (quá hạn)" : ""} — chưa nộp: ${shown}${more}`);
+    });
+  missing.replaceChildren(...(missingLines.length ? missingLines : [makeElement("p", "", "Cả lớp đã hoàn thành mọi bài. Tuyệt vời!")]));
+}
+
+// ---- Referral ----
+function createReferralCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const values = new Uint8Array(8);
+  window.crypto.getRandomValues(values);
+  return Array.from(values, value => alphabet[value % alphabet.length]).join("");
+}
+
+function referralError(message) {
+  const error = new Error(message);
+  error.code = "referral-invalid";
+  return error;
+}
+
+async function ensureReferralCode(uid) {
+  const ownRef = doc(firestore, "users", uid, "referral", "code");
+  const existing = await getDoc(ownRef);
+  if (existing.exists() && typeof existing.data().code === "string") return existing.data().code;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const code = createReferralCode();
+    if ((await getDoc(doc(firestore, "referralCodes", code))).exists()) continue;
+    const createdAt = Date.now();
+    const batch = writeBatch(firestore);
+    batch.set(doc(firestore, "referralCodes", code), { uid, createdAt });
+    batch.set(ownRef, { code, createdAt });
+    await batch.commit();
+    return code;
+  }
+  throw new Error("Không thể tạo mã giới thiệu.");
+}
+
+function renderReferral() {
+  const codeElement = document.querySelector("#referralCode");
+  if (!codeElement) return;
+  codeElement.textContent = referralCode || "········";
+  document.querySelector("#copyReferralButton").disabled = !referralCode;
+  document.querySelector("#referralSummary").textContent = `${referralInviteCount} bạn đã tham gia`;
+  document.querySelector("#referralInput").disabled = referralRedeemed;
+  document.querySelector("#redeemReferralButton").disabled = referralRedeemed;
+  document.querySelector("#referralRedeemHint").textContent = referralRedeemed
+    ? `Bạn đã nhập mã giới thiệu và nhận +${REFERRAL_XP} XP.`
+    : "Mỗi tài khoản chỉ nhập một mã.";
+}
+
+function stopReferralSync() {
+  if (referralRedeemedUnsubscribe) referralRedeemedUnsubscribe();
+  if (referralInvitesUnsubscribe) referralInvitesUnsubscribe();
+  referralRedeemedUnsubscribe = null;
+  referralInvitesUnsubscribe = null;
+  referralSyncUid = null;
+  referralCode = "";
+  referralRedeemed = false;
+  referralInviteCount = 0;
+  renderReferral();
+}
+
+async function startReferralSync(uid) {
+  stopReferralSync();
+  referralSyncUid = uid;
+  referralRedeemedUnsubscribe = onSnapshot(doc(firestore, "users", uid, "referral", "redeemed"), snapshot => {
+    if (uid !== referralSyncUid) return;
+    referralRedeemed = snapshot.exists();
+    if (referralRedeemed) {
+      window.HocTotApp.grantBonusXp("referral-redeemed", REFERRAL_XP, `🎁 Nhập mã giới thiệu thành công · +${REFERRAL_XP} XP`);
+    }
+    renderReferral();
+  }, error => reportClassroomError(error, "tải thông tin giới thiệu"));
+  try {
+    const code = await ensureReferralCode(uid);
+    if (uid !== referralSyncUid) return;
+    referralCode = code;
+    renderReferral();
+    referralInvitesUnsubscribe = onSnapshot(collection(firestore, "referralCodes", code, "redemptions"), snapshot => {
+      if (uid !== referralSyncUid) return;
+      referralInviteCount = snapshot.size;
+      snapshot.docs
+        .map(item => ({ id: item.id, createdAt: Number(item.data().createdAt) || 0 }))
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .slice(0, REFERRAL_MAX_REWARDED)
+        .forEach(item => window.HocTotApp.grantBonusXp(`referral-friend:${item.id}`, REFERRAL_XP, `🎁 Bạn bè vừa nhập mã của bạn · +${REFERRAL_XP} XP`));
+      renderReferral();
+    }, error => reportClassroomError(error, "tải lời mời đã dùng"));
+  } catch (error) {
+    if (uid === referralSyncUid) reportClassroomError(error, "tạo mã giới thiệu");
+  }
+}
+
+async function redeemReferral(rawCode) {
+  const user = latestUser;
+  const code = rawCode.trim().toUpperCase();
+  if (!user) return;
+  if (!/^[A-HJ-NP-Z2-9]{8}$/.test(code)) throw referralError("Mã giới thiệu gồm 8 ký tự (chữ in hoa và số).");
+  if (referralRedeemed) throw referralError("Bạn đã nhập mã giới thiệu rồi.");
+  if (code === referralCode) throw referralError("Bạn không thể nhập mã của chính mình.");
+  const codeSnapshot = await getDoc(doc(firestore, "referralCodes", code));
+  if (!codeSnapshot.exists()) throw referralError("Mã giới thiệu không tồn tại.");
+  const referrerUid = codeSnapshot.data().uid;
+  if (typeof referrerUid !== "string" || referrerUid === user.uid) throw referralError("Mã giới thiệu không hợp lệ.");
+  const now = Date.now();
+  const batch = writeBatch(firestore);
+  batch.set(doc(firestore, "users", user.uid, "referral", "redeemed"), { code, referrerUid, redeemedAt: now });
+  batch.set(doc(firestore, "referralCodes", code, "redemptions", user.uid), { redeemerUid: user.uid, createdAt: now });
+  await batch.commit();
+}
+
+function startReferralHandlers() {
+  document.querySelector("#copyReferralButton")?.addEventListener("click", async () => {
+    if (!referralCode) return;
+    try {
+      await navigator.clipboard.writeText(referralCode);
+      publishToast("Đã sao chép mã giới thiệu.");
+    } catch (error) {
+      console.error("Could not copy referral code:", error);
+      publishToast(`Mã giới thiệu của bạn: ${referralCode}`);
+    }
+  });
+  document.querySelector("#redeemReferralForm")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const input = document.querySelector("#referralInput");
+    const button = document.querySelector("#redeemReferralButton");
+    button.disabled = true;
+    try {
+      await redeemReferral(input.value);
+      input.value = "";
+    } catch (error) {
+      if (error.code === "referral-invalid") publishToast(error.message, "error");
+      else reportClassroomError(error, "nhập mã giới thiệu");
+    } finally {
+      button.disabled = referralRedeemed;
+    }
   });
 }
 
@@ -1218,6 +1582,15 @@ async function deleteClassroom(classId) {
     const batch = writeBatch(firestore);
     posts.docs.slice(index, index + 400).forEach(post => batch.delete(post.ref));
     await batch.commit();
+  }
+
+  for (const subcollection of ["announcements", "questions"]) {
+    const items = await getDocs(collection(firestore, "classes", classId, subcollection));
+    for (let index = 0; index < items.docs.length; index += 400) {
+      const batch = writeBatch(firestore);
+      items.docs.slice(index, index + 400).forEach(item => batch.delete(item.ref));
+      await batch.commit();
+    }
   }
 
   const assignments = await getDocs(collection(firestore, "classes", classId, "assignments"));
@@ -1623,6 +1996,57 @@ function startClassroomHandlers() {
     }
   });
 
+  document.querySelector("#classAnnouncementForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!selectedClassroomId) return;
+    const textInput = document.querySelector("#classAnnouncementText");
+    const pinnedInput = document.querySelector("#classAnnouncementPinned");
+    const button = document.querySelector("#classAnnouncementButton");
+    button.disabled = true;
+    try {
+      await createClassAnnouncement(selectedClassroomId, textInput.value, pinnedInput.checked);
+      textInput.value = "";
+      pinnedInput.checked = false;
+      publishToast("Đã đăng thông báo cho lớp.");
+    } catch (error) {
+      reportClassroomError(error, "đăng thông báo");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.querySelector("#classQuestionForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!selectedClassroomId) return;
+    const textInput = document.querySelector("#classQuestionText");
+    const button = document.querySelector("#classQuestionButton");
+    button.disabled = true;
+    try {
+      await createClassQuestion(selectedClassroomId, textInput.value);
+      textInput.value = "";
+      publishToast("Đã gửi câu hỏi.");
+    } catch (error) {
+      reportClassroomError(error, "gửi câu hỏi");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.querySelector("#classQuestionList").addEventListener("submit", async event => {
+    const form = event.target.closest("[data-answer-form]");
+    if (!form || !selectedClassroomId) return;
+    event.preventDefault();
+    const submit = form.querySelector("button");
+    submit.disabled = true;
+    try {
+      await answerClassQuestion(selectedClassroomId, form.dataset.questionId, form.querySelector("input").value);
+    } catch (error) {
+      reportClassroomError(error, "trả lời câu hỏi");
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
   document.querySelector("#classroomDetailView").addEventListener("click", async event => {
     const button = event.target.closest("[data-class-action]");
     if (!button || !selectedClassroomId) return;
@@ -1635,6 +2059,10 @@ function startClassroomHandlers() {
     const assignmentId = button.dataset.assignmentId;
     const assignment = classroomAssignments.get(assignmentId);
     const postId = button.dataset.postId;
+    const announcementId = button.dataset.announcementId;
+    const questionId = button.dataset.questionId;
+    if (action === "delete-announcement" && !window.confirm("Xóa thông báo này khỏi lớp?")) return;
+    if (action === "delete-question" && !window.confirm("Xóa câu hỏi này khỏi lớp?")) return;
     if (action === "kick" && !window.confirm(`Xóa ${member ? member.name : "thành viên này"} khỏi lớp “${classroom.name}”?`)) return;
     if (action === "delete-assignment" && !window.confirm(`Xóa bài “${assignment ? assignment.title : "này"}” và tiến độ của các thành viên?`)) return;
     if (action === "delete-post" && !window.confirm("Xóa bài chia sẻ này khỏi lớp?")) return;
@@ -1651,6 +2079,13 @@ function startClassroomHandlers() {
       } else if (action === "delete-assignment") {
         await deleteClassAssignment(classId, assignmentId);
         publishToast("Đã xóa bài tập của lớp.");
+      } else if (action === "toggle-pin") {
+        const announcement = classroomAnnouncements.get(announcementId);
+        await updateDoc(doc(firestore, "classes", classId, "announcements", announcementId), { pinned: !(announcement && announcement.pinned) });
+      } else if (action === "delete-announcement") {
+        await deleteDoc(doc(firestore, "classes", classId, "announcements", announcementId));
+      } else if (action === "delete-question") {
+        await deleteDoc(doc(firestore, "classes", classId, "questions", questionId));
       } else if (action === "delete-post") {
         await deleteClassroomPost(classId, postId);
       } else if (action === "delete") {
@@ -2182,6 +2617,7 @@ async function applyAuthState(user) {
     startCloudSync(user.uid);
     startFriendSync(user.uid);
     startClassroomSync(user.uid);
+    startReferralSync(user.uid);
     authView.hidden = true;
     appView.hidden = false;
     if (isGiftPlanAccount(user)) {
@@ -2199,6 +2635,7 @@ async function applyAuthState(user) {
   stopCloudSync();
   stopFriendSync();
   stopClassroomSync();
+  stopReferralSync();
   resetAdmin();
   latestPlan = "free";
   window.HocTotApp.stop();
@@ -2246,6 +2683,7 @@ logoutButton.addEventListener("click", async () => {
 startFriendHandlers();
 startPlanHandlers();
 startClassroomHandlers();
+startReferralHandlers();
 authLoading.hidden = false;
 authFormPanel.hidden = true;
 setPersistence(auth, browserLocalPersistence)

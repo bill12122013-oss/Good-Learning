@@ -21,11 +21,13 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
+  <script src="i18n.js" defer></script>
   <script type="module" src="auth.js"></script>
 </head>
 <body>
   <main class="auth-view" id="authView" aria-label="Đăng nhập">
     <section class="auth-card" aria-labelledby="authTitle">
+      <button type="button" class="language-toggle auth-language-toggle" data-language-toggle aria-label="Đổi ngôn ngữ" title="Tiếng Việt / English">🌐 <span data-language-label>EN</span></button>
       <a class="brand auth-brand" href="#" aria-label="Học Tốt">
         <span class="brand-mark">h<span>+</span></span><span>học tốt</span>
       </a>
@@ -79,6 +81,7 @@
         <div class="topbar-actions">
           <div class="streak-status"><strong id="streakCount">🔥 0 ngày</strong><small id="streakNudge">Bắt đầu chuỗi học tập hôm nay nhé.</small></div>
           <span class="sync-status" id="syncStatus" data-state="idle" role="status" aria-label="Trạng thái đồng bộ: Đang kết nối">Đang kết nối</span>
+          <button type="button" class="language-toggle" data-language-toggle aria-label="Đổi ngôn ngữ" title="Tiếng Việt / English">🌐 <span data-language-label>EN</span></button>
           <button type="button" class="icon-button notification-button" id="notificationButton" aria-label="Bật thông báo" title="Bật nhắc bài"><span aria-hidden="true">♧</span><span class="notification-label" id="notificationButtonText">Bật thông báo</span><i id="notificationDot"></i></button>
           <button class="button logout-button" id="logoutButton" type="button" aria-label="Đăng xuất"><span aria-hidden="true">↪</span><span class="logout-label">Đăng xuất</span></button>
           <button type="button" class="top-avatar avatar" id="topAvatar" aria-label="Mở hồ sơ">A</button>
@@ -238,6 +241,17 @@
             </div>
             <span class="classroom-role" id="classroomDetailRole"></span>
           </div>
+          <section class="panel classroom-board-panel">
+            <div class="panel-heading"><div><h2>Bảng thông báo</h2><p>Thông báo từ chủ lớp. Thông báo được ghim luôn hiển thị trên cùng.</p></div></div>
+            <form id="classAnnouncementForm" class="classroom-form" hidden>
+              <label class="field-label" for="classAnnouncementText">Nội dung thông báo</label>
+              <textarea class="text-input textarea" id="classAnnouncementText" rows="2" maxlength="500" placeholder="Ví dụ: Thứ Sáu kiểm tra 15 phút đầu giờ." required></textarea>
+              <label class="board-pin-option"><input type="checkbox" id="classAnnouncementPinned"> Ghim lên đầu</label>
+              <button class="button button-primary" id="classAnnouncementButton" type="submit">＋ Đăng thông báo</button>
+            </form>
+            <div class="classroom-board-list" id="classAnnouncementList"></div>
+            <div class="dashboard-empty compact-empty" id="emptyClassAnnouncements"><span>📌</span><strong>Chưa có thông báo</strong><small>Chủ lớp có thể đăng thông báo cho cả lớp.</small></div>
+          </section>
           <section class="panel classroom-owner-tools" id="classroomOwnerTools" hidden>
             <div class="panel-heading"><div><h2>Giao bài cho cả lớp</h2><p>Thành viên sẽ thấy bài và tự đánh dấu khi hoàn thành.</p></div></div>
             <form id="createClassAssignmentForm" class="classroom-form class-assignment-form">
@@ -251,6 +265,23 @@
             </form>
             <div class="panel-heading classroom-roster-heading"><div><h2>Quản lý thành viên</h2><p>Chủ lớp có thể xóa thành viên khỏi lớp.</p></div></div>
             <ul class="classroom-members classroom-detail-members" id="classroomDetailMembers"></ul>
+          </section>
+          <section class="panel classroom-stats-panel" id="classroomStatsPanel" hidden>
+            <div class="panel-heading"><div><h2>Thống kê lớp</h2><p>Tỷ lệ hoàn thành, học sinh chưa nộp và học sinh cần hỗ trợ.</p></div></div>
+            <div class="class-stat-tiles" id="classStatTiles"></div>
+            <ul class="class-stat-members" id="classStatMembers"></ul>
+            <div class="class-stat-missing" id="classStatMissing"></div>
+            <div class="dashboard-empty compact-empty" id="emptyClassStats"><span>📊</span><strong>Chưa có dữ liệu thống kê</strong><small>Giao bài đầu tiên để theo dõi tiến độ cả lớp.</small></div>
+          </section>
+          <section class="panel classroom-qa-panel">
+            <div class="panel-heading"><div><h2>Hỏi đáp</h2><p id="classQuestionHint">Đặt câu hỏi cho chủ lớp. Câu trả lời hiển thị cho cả lớp.</p></div></div>
+            <form id="classQuestionForm" class="classroom-form">
+              <label class="field-label" for="classQuestionText">Câu hỏi của bạn</label>
+              <textarea class="text-input textarea" id="classQuestionText" rows="2" maxlength="500" placeholder="Bạn muốn hỏi điều gì?" required></textarea>
+              <button class="button button-primary" id="classQuestionButton" type="submit">Gửi câu hỏi</button>
+            </form>
+            <div class="classroom-qa-list" id="classQuestionList"></div>
+            <div class="dashboard-empty compact-empty" id="emptyClassQuestions"><span>💬</span><strong>Chưa có câu hỏi</strong><small>Hãy là người đầu tiên đặt câu hỏi cho lớp.</small></div>
           </section>
           <section class="panel classroom-post-panel">
             <div class="panel-heading"><div><h2>Chia sẻ với lớp</h2><p>Đăng ảnh hoặc video để cả lớp cùng xem.</p></div></div>
@@ -329,6 +360,21 @@
         <section class="panel quest-panel" aria-labelledby="questTitle">
           <div class="panel-heading"><div><h2 id="questTitle">Nhiệm vụ nhận XP</h2><p>Hoàn thành nhiệm vụ để tăng điểm bảng xếp hạng và giúp cây lớn nhanh hơn.</p></div><span class="chart-period" id="questSummary">0/0 đã xong</span></div>
           <div class="quest-groups" id="questList"></div>
+        </section>
+        <section class="panel referral-panel" aria-labelledby="referralTitle">
+          <div class="panel-heading"><div><h2 id="referralTitle">Mời bạn nhận thưởng</h2><p>Chia sẻ mã giới thiệu của bạn. Khi bạn bè nhập mã, cả hai cùng nhận +50 XP.</p></div><span class="chart-period" id="referralSummary">0 bạn đã tham gia</span></div>
+          <div class="referral-grid">
+            <div class="referral-box">
+              <span class="field-label">Mã giới thiệu của bạn</span>
+              <div class="referral-code-row"><strong class="referral-code" id="referralCode">········</strong><button type="button" class="button button-soft" id="copyReferralButton">Sao chép mã</button></div>
+              <small>Bạn nhận thưởng cho tối đa 10 lời mời.</small>
+            </div>
+            <form class="referral-box" id="redeemReferralForm">
+              <label class="field-label" for="referralInput">Nhập mã bạn bè đã gửi</label>
+              <div class="referral-code-row"><input class="text-input invite-code-input" id="referralInput" type="text" maxlength="8" autocomplete="off" placeholder="Mã gồm 8 ký tự"><button class="button button-primary" id="redeemReferralButton" type="submit">Nhận thưởng</button></div>
+              <small id="referralRedeemHint">Mỗi tài khoản chỉ nhập một mã.</small>
+            </form>
+          </div>
         </section>
       </section>
 

@@ -731,6 +731,51 @@
     };
   }
 
+  const LEVEL_TITLES = [[1, "Tân binh"], [3, "Chăm chỉ"], [5, "Siêu năng suất"], [8, "Học bá"], [12, "Bậc thầy"], [18, "Huyền thoại"]];
+  const BADGE_DEFINITIONS = [
+    { id: "start", icon: "🌱", name: "Bắt đầu hành trình", earned: stats => stats.totalXp > 0 },
+    { id: "streak3", icon: "🔥", name: "Chuỗi 3 ngày", earned: stats => stats.streak >= 3 },
+    { id: "streak7", icon: "🏅", name: "Chuỗi 7 ngày", earned: stats => stats.streak >= 7 },
+    { id: "streak30", icon: "👑", name: "Chuỗi 30 ngày", earned: stats => stats.streak >= 30 },
+    { id: "focus5h", icon: "⏱️", name: "Tập trung 5 giờ", earned: stats => stats.focusMinutes >= 300 },
+    { id: "focus10h", icon: "🧘", name: "Tập trung 10 giờ", earned: stats => stats.focusMinutes >= 600 },
+    { id: "tasks50", icon: "📗", name: "50 bài hoàn thành", earned: stats => stats.tasksDone >= 50 },
+    { id: "tasks100", icon: "🏆", name: "100 bài hoàn thành", earned: stats => stats.tasksDone >= 100 }
+  ];
+  const BADGE_BY_ID = new Map(BADGE_DEFINITIONS.map(badge => [badge.id, badge]));
+
+  function getLevelTitle(level) {
+    return LEVEL_TITLES.filter(([minLevel]) => level >= minLevel).pop()[1];
+  }
+
+  function getBadgeState() {
+    const stats = {
+      totalXp: getGamificationSummary().totalXp,
+      streak: getCurrentStreak(getStudyDays()).streak,
+      focusMinutes: currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0),
+      tasksDone: currentUser.tasks.filter(task => task.done).length
+    };
+    return BADGE_DEFINITIONS.map(badge => ({ id: badge.id, icon: badge.icon, name: badge.name, earned: badge.earned(stats) }));
+  }
+
+  function getPublicBadgeInfo() {
+    if (!currentUser) return { title: "", badges: [] };
+    return {
+      title: getLevelTitle(getLevelInfo(getGamificationSummary().totalXp).level),
+      badges: getBadgeState().filter(badge => badge.earned).map(badge => badge.id)
+    };
+  }
+
+  function grantBonusXp(claimId, xp, message) {
+    if (!currentUser || typeof claimId !== "string" || !claimId || claimId.length > 80) return false;
+    if (currentUser.questClaims.some(claim => claim.id === claimId)) return false;
+    currentUser.questClaims = [...currentUser.questClaims, { id: claimId, xp: Math.min(Math.max(0, Math.floor(xp)), 200), at: Date.now() }];
+    if (!saveLocalData()) return false;
+    if (message) showToast(message);
+    renderGamification();
+    return true;
+  }
+
   function getQuestContext() {
     const now = new Date();
     const todayKey = localDateString(now);
@@ -908,19 +953,11 @@
       showToast(`🎉 Chúc mừng! Bạn đã lên Cấp ${levelInfo.level}`);
     }
     knownLevel = levelInfo.level;
-    $("#companionLevel").textContent = `Cấp ${levelInfo.level}`;
+    $("#companionLevel").textContent = `Cấp ${levelInfo.level} · ${getLevelTitle(levelInfo.level)}`;
     $("#companionLevelText").textContent = `Còn ${Math.max(0, levelInfo.nextXp - summary.totalXp)} XP để lên Cấp ${levelInfo.level + 1}`;
     $("#companionLevelProgress").style.width = `${levelInfo.progress}%`;
 
-    const studyDays = getStudyDays();
-    const { streak } = getCurrentStreak(studyDays);
-    const focusMinutes = currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0);
-    const badges = [
-      { name: "Bắt đầu hành trình", earned: summary.totalXp > 0, icon: "🌱" },
-      { name: "Chuỗi 3 ngày", earned: streak >= 3, icon: "🔥" },
-      { name: "Chuỗi 7 ngày", earned: streak >= 7, icon: "🏅" },
-      { name: "Tập trung 5 giờ", earned: focusMinutes >= 300, icon: "⏱️" }
-    ];
+    const badges = getBadgeState();
     const badgeList = $("#studyBadges");
     badgeList.replaceChildren(...badges.map(badge => {
       const item = document.createElement("li");
@@ -959,6 +996,8 @@
     const rows = new Map(leaderboardData.map(person => [person.uid, {
       uid: person.uid,
       name: person.name || "Bạn học",
+      title: person.title || "",
+      badges: Array.isArray(person.badges) ? person.badges : [],
       xp: person[periodKey] === expectedKey ? person[periodXp] || 0 : 0
     }]));
     rows.set(self.uid, self);
@@ -987,8 +1026,17 @@
       const name = document.createElement("strong");
       name.textContent = person.name;
       const label = document.createElement("small");
-      label.textContent = person.uid === self.uid ? "Bạn" : "Thành viên";
+      const info = person.uid === self.uid ? getPublicBadgeInfo() : person;
+      label.textContent = `${person.uid === self.uid ? "Bạn" : "Thành viên"}${info.title ? ` · ${info.title}` : ""}`;
       identity.append(name, label);
+      const earnedBadges = (Array.isArray(info.badges) ? info.badges : []).map(id => BADGE_BY_ID.get(id)).filter(Boolean);
+      if (earnedBadges.length) {
+        const badgeRow = document.createElement("span");
+        badgeRow.className = "leaderboard-badges";
+        badgeRow.textContent = earnedBadges.map(badge => badge.icon).join(" ");
+        badgeRow.title = earnedBadges.map(badge => badge.name).join(", ");
+        identity.append(badgeRow);
+      }
       const xp = document.createElement("strong");
       xp.className = "leaderboard-xp";
       xp.textContent = `${person.xp.toLocaleString("vi-VN")} XP`;
@@ -2280,6 +2328,8 @@
     openModal,
     getDisplayName: () => currentUser ? currentUser.name : "Bạn học",
     getGamificationSummary,
+    getPublicBadgeInfo,
+    grantBonusXp,
     getCloudData: () => cloudDataFor(currentUser),
     mergeCloudData,
     toCloudData: cloudDataFor,
