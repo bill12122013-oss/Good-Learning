@@ -1,7 +1,6 @@
 {
   "projects": {
-    "default": "learning-apps-a1f8e",
-    "firebase deploy --only firestore:rules": "learning-apps-a1f8e"
+    "default": "learning-apps-a1f8e"
   },
   "targets": {},
   "etags": {}
