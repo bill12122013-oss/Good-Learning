@@ -1,3 +1,4 @@
+const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-VN");
 (() => {
   "use strict";
 
@@ -542,7 +543,7 @@
     if (!dateString) return "";
     const date = new Date(`${dateString}T00:00:00`);
     if (Number.isNaN(date.getTime())) return "";
-    return new Intl.DateTimeFormat("vi-VN", options).format(date);
+    return new Intl.DateTimeFormat(uiLocale(), options).format(date);
   }
 
   function localDateString(date) {
@@ -587,7 +588,7 @@
   }
 
   function formatTimestamp(timestamp) {
-    return new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(timestamp));
+    return new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric" }).format(new Date(timestamp));
   }
 
   function initials(name) {
@@ -625,7 +626,7 @@
 
     $("#newUserWelcome").hidden = tasks.length > 0;
     $("#welcomeTitle").innerHTML = `${greeting}, ${escapeHtml(currentUser.name.split(/\s+/)[0])} <span>${new Date().getHours() < 18 ? "☀️" : "🌙"}</span>`;
-    $("#todayLabel").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()).toUpperCase();
+    $("#todayLabel").textContent = new Intl.DateTimeFormat(uiLocale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date()).toUpperCase();
     $("#totalStat").textContent = active.length;
     $("#upcomingStat").textContent = upcoming;
     $("#overdueStat").textContent = overdue;
@@ -633,7 +634,7 @@
     const focusedMinutes = currentUser.focusSessions.reduce((total, session) => total + session.minutes, 0);
     $("#focusHoursStat").textContent = focusedMinutes < 60
       ? `${focusedMinutes} phút`
-      : `${(focusedMinutes / 60).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} giờ`;
+      : `${(focusedMinutes / 60).toLocaleString(uiLocale(), { maximumFractionDigits: 1 })} giờ`;
     $("#navTaskCount").textContent = active.length;
     $("#sidebarName").textContent = currentUser.name;
     $("#sidebarPlan").textContent = canSwitchPlans ? `${currentPlanName} · Tặng riêng` : currentPlanName;
@@ -942,7 +943,7 @@
     $("#companionPlant").textContent = stage.emoji;
     $("#companionPlant").setAttribute("aria-label", stage.name);
     $("#companionStage").textContent = stage.name;
-    $("#companionXp").textContent = `${summary.totalXp.toLocaleString("vi-VN")} XP`;
+    $("#companionXp").textContent = `${summary.totalXp.toLocaleString(uiLocale())} XP`;
     $("#companionProgress").style.width = `${progress}%`;
     $("#companionProgress").parentElement.setAttribute("aria-valuenow", String(Math.round(progress)));
     $("#companionNextStage").textContent = Number.isFinite(stage.max)
@@ -1004,7 +1005,7 @@
     const ranked = Array.from(rows.values()).sort((a, b) => b.xp - a.xp || a.name.localeCompare(b.name, "vi"));
     const myRank = ranked.findIndex(person => person.uid === self.uid) + 1;
     $("#leaderboardMyRank").textContent = `Hạng ${myRank}/${ranked.length}`;
-    $("#leaderboardMyXp").textContent = `${self.xp.toLocaleString("vi-VN")} XP`;
+    $("#leaderboardMyXp").textContent = `${self.xp.toLocaleString(uiLocale())} XP`;
 
     const message = $("#leaderboardMessage");
     message.textContent = leaderboardLoading
@@ -1039,7 +1040,7 @@
       }
       const xp = document.createElement("strong");
       xp.className = "leaderboard-xp";
-      xp.textContent = `${person.xp.toLocaleString("vi-VN")} XP`;
+      xp.textContent = `${person.xp.toLocaleString(uiLocale())} XP`;
       item.append(rank, identity, xp);
       return item;
     }));
@@ -1152,7 +1153,7 @@
       const key = localDateString(date);
       return {
         key,
-        label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date),
+        label: new Intl.DateTimeFormat(uiLocale(), { weekday: "short" }).format(date),
         count: currentUser.tasks.filter(task => task.doneAt && localDateString(new Date(task.doneAt)) === key).length
       };
     });
@@ -1275,7 +1276,7 @@
       const key = localDateString(date);
       return {
         key,
-        label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date),
+        label: new Intl.DateTimeFormat(uiLocale(), { weekday: "short" }).format(date),
         count: currentUser.tasks.filter(task => task.doneAt && localDateString(new Date(task.doneAt)) === key).length
       };
     });
@@ -1341,7 +1342,7 @@
       date.setDate(date.getDate() - (6 - index));
       const key = localDateString(date);
       return {
-        label: new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date),
+        label: new Intl.DateTimeFormat(uiLocale(), { weekday: "short" }).format(date),
         value: Math.round((currentUser.dailyLoginMs[key] || 0) / 60000),
         fullDate: formatDate(key, { day: "numeric", month: "short" })
       };
@@ -1602,7 +1603,7 @@
     }
     const year = calendarDate.getFullYear();
     const month = calendarDate.getMonth();
-    $("#monthLabel").textContent = new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric" }).format(calendarDate);
+    $("#monthLabel").textContent = new Intl.DateTimeFormat(uiLocale(), { month: "long", year: "numeric" }).format(calendarDate);
     const first = new Date(year, month, 1);
     const mondayOffset = (first.getDay() + 6) % 7;
     const start = new Date(year, month, 1 - mondayOffset);
@@ -1720,6 +1721,7 @@
       classrooms: "#classroomsPage",
       leaderboard: "#leaderboardPage",
       analytics: "#analyticsPage",
+      marketplace: "#marketplacePage",
       profile: "#profilePage",
       admin: "#adminPage"
     };
@@ -1734,6 +1736,7 @@
       classrooms: "Lớp học",
       leaderboard: "Bảng xếp hạng",
       analytics: "Thống kê",
+      marketplace: "Góc học tập",
       profile: "Hồ sơ cá nhân",
       admin: "Quản trị"
     };
@@ -2319,6 +2322,11 @@
     const planButton = $(`#${planButtonId}`);
     if (!planButton.hidden) planButton.focus();
   });
+  window.addEventListener("hoctot:language-changed", () => {
+    if (!currentUser) return;
+    try { renderApp(); } catch (error) { console.error("Could not re-render after language change:", error); }
+  });
+
   window.HocTotApp = {
     start: initializeLocalApp,
     stop: stopLocalApp,

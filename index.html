@@ -23,6 +23,7 @@
   <script src="app.js" defer></script>
   <script src="i18n.js" defer></script>
   <script type="module" src="auth.js"></script>
+  <script type="module" src="monetization.js"></script>
 </head>
 <body>
   <main class="auth-view" id="authView" aria-label="Đăng nhập">
@@ -56,6 +57,7 @@
         <button type="button" class="nav-item" data-view="classrooms" aria-label="Lớp học" title="Lớp học"><span class="nav-icon">♧</span> Lớp học</button>
         <button type="button" class="nav-item" data-view="leaderboard"><span class="nav-icon">🏆</span> Thi đua</button>
         <button type="button" class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
+        <button type="button" class="nav-item" data-view="marketplace"><span class="nav-icon">🛍️</span> Góc học tập</button>
         <button type="button" class="nav-item" data-view="profile"><span class="nav-icon">◉</span> Hồ sơ cá nhân</button>
         <button type="button" class="nav-item" data-view="admin" id="adminNavButton" hidden><span class="nav-icon">🛡️</span> Quản trị</button>
       </nav>
@@ -378,6 +380,12 @@
         </section>
       </section>
 
+      <section class="page-content secondary-page" id="marketplacePage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">TÀI NGUYÊN HỌC TẬP</span><h1>Góc học tập <span>📚</span></h1><p class="welcome-subtitle">Khám phá sách, khóa học và công cụ hỗ trợ học tập.</p></div></div>
+        <div id="sponsoredAdSlot" class="market-ad-slot" hidden aria-label="Nội dung tài trợ"></div>
+        <section class="panel marketplace-panel"><div class="panel-heading"><div><h2>Sản phẩm gợi ý</h2><p>Các liên kết tiếp thị được đánh dấu rõ ràng.</p></div></div><div id="affiliateProductGrid" class="affiliate-grid"><p class="market-empty">Đang tải sản phẩm...</p></div><p class="admin-note">Một số liên kết có thể là liên kết tiếp thị. Good Learning có thể nhận hoa hồng nếu bạn mua hàng qua liên kết đó; giá của bạn không nhất thiết thay đổi.</p></section>
+      </section>
+
       <section class="page-content secondary-page" id="adminPage" hidden>
         <div class="welcome-row secondary-welcome"><div><span class="eyebrow">CHỈ DÀNH CHO QUẢN TRỊ VIÊN</span><h1>Quản trị <span>🛡️</span></h1><p class="welcome-subtitle">Xem tài khoản đã đăng nhập, lớp học đã tạo và gói đang dùng.</p></div><button type="button" class="button button-soft" id="adminRefreshButton">Làm mới dữ liệu</button></div>
         <section class="panel admin-panel">
@@ -386,6 +394,7 @@
               <button type="button" class="admin-tab active" data-admin-tab="logins" aria-pressed="true">Đăng nhập</button>
               <button type="button" class="admin-tab" data-admin-tab="classes" aria-pressed="false">Lớp học</button>
               <button type="button" class="admin-tab" data-admin-tab="plans" aria-pressed="false">Gói đã mua</button>
+              <button type="button" class="admin-tab" data-admin-tab="monetization" aria-pressed="false">Ads & Affiliate</button>
             </div>
             <input class="text-input admin-search" id="adminSearch" type="search" placeholder="Lọc theo email hoặc tên..." aria-label="Lọc theo email hoặc tên">
           </div>
@@ -406,6 +415,29 @@
             <h2>Lịch sử đổi gói</h2>
             <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th scope="col">Thời gian</th><th scope="col">Email</th><th scope="col">Gói</th><th scope="col">Nguồn</th></tr></thead><tbody id="adminPlanEventRows"></tbody></table></div>
             <p class="admin-note">Gói do trình duyệt của từng tài khoản báo lên khi đăng nhập hoặc đổi gói. Thanh toán trực tuyến chưa tích hợp, nên mục này chưa phải bằng chứng giao dịch.</p>
+          </div>
+          <div class="admin-section" data-admin-panel="monetization" hidden>
+            <h2>Tạo quảng cáo tài trợ</h2>
+            <form id="adCreateForm" class="monetization-form">
+              <input class="text-input" name="title" maxlength="90" placeholder="Tiêu đề quảng cáo" required>
+              <input class="text-input" name="imageUrl" type="url" placeholder="URL ảnh HTTPS (không bắt buộc)">
+              <input class="text-input" name="targetUrl" type="url" placeholder="Link đích HTTPS" required>
+              <button class="button button-primary" type="submit">Thêm quảng cáo</button>
+            </form>
+            <div id="adminAdList" class="admin-monetization-list"></div>
+            <h2>Thêm sản phẩm Affiliate</h2>
+            <form id="affiliateCreateForm" class="monetization-form">
+              <input class="text-input" name="name" maxlength="90" placeholder="Tên sản phẩm" required>
+              <input class="text-input" name="description" maxlength="240" placeholder="Mô tả ngắn">
+              <input class="text-input" name="imageUrl" type="url" placeholder="URL ảnh HTTPS (không bắt buộc)">
+              <input class="text-input" name="priceLabel" maxlength="40" placeholder="Giá hiển thị, ví dụ 89.000đ">
+              <input class="text-input" name="affiliateUrl" type="url" placeholder="Link Affiliate HTTPS" required>
+              <input class="text-input" name="category" maxlength="40" placeholder="Danh mục, ví dụ Sách">
+              <button class="button button-primary" type="submit">Thêm sản phẩm</button>
+            </form>
+            <div id="adminAffiliateList" class="admin-monetization-list"></div>
+            <h2>Lượt nhấn Affiliate gần đây</h2><div id="adminAffiliateClickSummary" class="admin-monetization-list"><p class="market-empty">Chưa có dữ liệu.</p></div>
+            <p class="admin-note">Chỉ thêm liên kết từ đối tác mà mày đã đăng ký và được chấp thuận. Không nhập API secret hoặc mật khẩu vào đây.</p>
           </div>
         </section>
       </section>

@@ -1,3 +1,4 @@
+const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-VN");
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import {
   GoogleAuthProvider,
@@ -943,7 +944,7 @@ function openClassroomDetail(classId) {
 
 function formatClassroomPostDate(timestamp) {
   if (!Number.isFinite(timestamp)) return "Vừa xong";
-  return new Intl.DateTimeFormat("vi-VN", {
+  return new Intl.DateTimeFormat(uiLocale(), {
     dateStyle: "medium",
     timeStyle: "short"
   }).format(new Date(timestamp));
@@ -2219,6 +2220,9 @@ function pad2(value) {
 function formatFullTime(milliseconds) {
   if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "—";
   const date = new Date(milliseconds);
+  if (document.documentElement.lang === "en") {
+    return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(date);
+  }
   return `${WEEKDAY_NAMES[date.getDay()]}, ngày ${date.getDate()} tháng ${date.getMonth() + 1} năm ${date.getFullYear()}, lúc ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
@@ -2677,6 +2681,18 @@ logoutButton.addEventListener("click", async () => {
     }));
   } finally {
     logoutButton.disabled = false;
+  }
+});
+
+window.addEventListener("hoctot:language-changed", () => {
+  if (!latestUser) return;
+  try {
+    renderClassrooms();
+    if (selectedClassroomId) renderClassroomDetail();
+    renderAdmin();
+    renderReferral();
+  } catch (error) {
+    console.error("Could not re-render after language change:", error);
   }
 });
 

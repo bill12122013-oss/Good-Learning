@@ -862,3 +862,25 @@ small {
 .class-stat-missing { display: grid; gap: 6px; margin-top: 14px; color: #5b5d70; font-size: 11px; }
 .class-stat-missing p { margin: 0; }
 @media (max-width: 560px) { .class-stat-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Ads & Affiliate marketplace */
+.marketplace-panel { padding: 20px; }
+.market-ad-slot { margin: 0 0 18px; padding: 16px; border: 1px solid #e8e5f5; border-radius: 14px; background: #faf9ff; }
+.market-ad-slot a { display: flex; align-items: center; gap: 14px; color: inherit; text-decoration: none; }
+.market-ad-slot img { width: 110px; height: 76px; object-fit: cover; border-radius: 9px; }
+.market-ad-slot small { display: block; margin-bottom: 5px; color: #7664dc; font-weight: 800; }
+.affiliate-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(190px,1fr)); gap: 14px; }
+.affiliate-card { overflow: hidden; border: 1px solid #eeeef3; border-radius: 12px; background: #fff; }
+.affiliate-card img { display: block; width: 100%; height: 140px; object-fit: cover; background: #f6f6f9; }
+.affiliate-card-body { padding: 12px; }
+.affiliate-card h3 { margin: 0 0 6px; color: #343548; font-size: 13px; }
+.affiliate-card p { min-height: 34px; margin: 0 0 9px; color: #77798a; font-size: 11px; }
+.affiliate-card strong { display: block; margin-bottom: 10px; color: #32835f; font-size: 13px; }
+.affiliate-card a { display: inline-flex; padding: 8px 11px; border-radius: 8px; color: white; background: var(--purple); font-size: 11px; font-weight: 700; text-decoration: none; }
+.market-empty { color: #858697; font-size: 12px; }
+.monetization-form { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 9px; margin: 12px 0 16px; }
+.monetization-form button { align-self: start; min-height: 38px; }
+.admin-monetization-list { display: grid; gap: 8px; margin-bottom: 22px; }
+.admin-monetization-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid #eeeef3; border-radius: 9px; font-size: 11px; }
+.admin-monetization-item button { min-height: 30px; padding: 0 10px; }
+@media(max-width:600px){.market-ad-slot a{align-items:flex-start}.market-ad-slot img{width:84px;height:68px}.affiliate-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
