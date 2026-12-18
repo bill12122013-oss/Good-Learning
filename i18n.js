@@ -721,6 +721,11 @@
     "Bạn không có quyền xóa tài liệu này.": "You don't have permission to delete this document.", "Đã xóa tài liệu.": "Document deleted.",
     "Không thể xóa tài liệu. Kiểm tra quyền truy cập.": "Couldn't delete the document. Check your permissions."
   });
+  Object.assign(EN, {
+    "Bước 1/2: đang tải file lên Cloudinary...": "Step 1/2: uploading the file to Cloudinary...",
+    "Bước 2/2: đang lưu thông tin tài liệu...": "Step 2/2: saving the document info...",
+    "Cloudinary đã nhận file nhưng Firestore từ chối lưu thông tin (permission-denied). Hãy publish firestore.rules mới bằng: firebase deploy --only firestore:rules": "Cloudinary received the file but Firestore refused to save its info (permission-denied). Publish the new firestore.rules with: firebase deploy --only firestore:rules"
+  });
   const ACTIONS = {
     "cập nhật lời mời kết bạn": "update the friend invite", "gửi lời mời kết bạn": "send the friend invite",
     "tải thông tin lớp học": "load class info", "tải danh sách thành viên": "load the member list", "tải danh sách lớp": "load the class list",
@@ -744,7 +749,9 @@
     [/^Bài tập: (.+)$/, m => `Assignment: ${m[1]}`],
     [/^Cập nhật (.+)$/, m => `Updated ${m[1]}`],
     [/^Xóa ghi chú “(.+)”\?$/, m => `Delete the note “${m[1]}”?`],
-    [/^Đang tải file lên Cloudinary: (\d+)%$/, m => `Uploading the file to Cloudinary: ${m[1]}%`],
+    [/^Bước 1\/2: đang tải file lên Cloudinary: (\d+)%$/, m => `Step 1/2: uploading the file to Cloudinary: ${m[1]}%`],
+    [/^Không tải được PDF lên Cloudinary: (.+)$/, m => `Couldn't upload the PDF to Cloudinary: ${m[1]}`],
+    [/^Không lưu được thông tin tài liệu: (.+)$/, m => `Couldn't save the document info: ${m[1]}`],
     [/^Dựa trên (\d+) lần làm bài đã lưu\.$/, m => `Based on ${m[1]} saved attempt${m[1] === "1" ? "" : "s"}.`],
     [/^(\d+) câu \((\d+) trắc nghiệm · (\d+) tự luận\)$/, m => `${m[1]} questions (${m[2]} multiple choice · ${m[3]} essay)`],
     [/^(\d+) lần làm · Cao nhất (.+)$/, m => `${m[1]} attempt${m[1] === "1" ? "" : "s"} · Best ${m[2]}`],

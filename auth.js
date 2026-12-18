@@ -2555,15 +2555,18 @@ async function submitMaterial(event) {
   if (file.size <= 0 || file.size > STUDY_PDF_MAX_BYTES) return materialStatus("File phải lớn hơn 0 và không vượt quá 10 MB.", true);
   const submit = form.querySelector("button[type=submit]");
   submit.disabled = true;
-  materialStatus("Đang tải file lên Cloudinary...");
+  materialStatus("Bước 1/2: đang tải file lên Cloudinary...");
+  let step = "upload";
   try {
     const materialDoc = doc(collection(firestore, "studyMaterials"));
     const baseName = file.name.replace(/\.pdf$/i, "").replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-95) || "tai-lieu";
     const safeName = `${baseName}.pdf`;
     const uploaded = await uploadStudyPdf(file, {
       uid: latestUser.uid,
-      onProgress: percent => materialStatus(`Đang tải file lên Cloudinary: ${percent}%`)
+      onProgress: percent => materialStatus(`Bước 1/2: đang tải file lên Cloudinary: ${percent}%`)
     });
+    step = "save";
+    materialStatus("Bước 2/2: đang lưu thông tin tài liệu...");
     const profile = await getDoc(doc(firestore, "users", latestUser.uid));
     const profileData = profile.exists() ? profile.data() : {};
     const authorName = profileData.name || latestUser.displayName || latestUser.email?.split("@")[0] || "Thành viên";
@@ -2579,11 +2582,13 @@ async function submitMaterial(event) {
     await loadMaterials();
   } catch (error) {
     console.error("Publish study material failed:", error);
-    materialStatus(error.code === "permission-denied"
-      ? "Firebase từ chối ghi dữ liệu. Kiểm tra Firestore Rules."
-      : error.code === "cloudinary/upload-failed"
-        ? error.message
-        : "Đăng tài liệu thất bại. Kiểm tra kết nối và cấu hình Cloudinary rồi thử lại.", true);
+    if (step === "upload") {
+      materialStatus(`Không tải được PDF lên Cloudinary: ${error.message || error.code || "lỗi không rõ"}`, true);
+    } else if (error.code === "permission-denied") {
+      materialStatus("Cloudinary đã nhận file nhưng Firestore từ chối lưu thông tin (permission-denied). Hãy publish firestore.rules mới bằng: firebase deploy --only firestore:rules", true);
+    } else {
+      materialStatus(`Không lưu được thông tin tài liệu: ${error.code || error.message || "lỗi không rõ"}`, true);
+    }
   } finally {
     submit.disabled = false;
   }
