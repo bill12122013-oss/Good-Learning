@@ -26,14 +26,12 @@ import {
   where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
-import { uploadPostMedia } from "./cloudinary.js";
-import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-storage.js";
+import { uploadPostMedia, uploadStudyPdf, STUDY_PDF_MAX_BYTES } from "./cloudinary.js";
 import firebaseConfig from "./firebase-config.js";
 
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const firestore = getFirestore(firebaseApp);
-const storage = getStorage(firebaseApp);
 const authView = document.querySelector("#authView");
 const appView = document.querySelector("#appView");
 const authFormPanel = document.querySelector("#authFormPanel");
@@ -2442,7 +2440,6 @@ window.addEventListener("hoctot:navigate", event => {
 });
 
 // ---------- Thư viện tài liệu ----------
-const MATERIAL_MAX_BYTES = 15 * 1024 * 1024;
 let materialCache = [];
 let materialLoading = false;
 let materialSearchTerm = "";
@@ -2481,7 +2478,7 @@ function renderMaterials() {
     description.textContent = item.description || "Chưa có mô tả.";
     const meta = document.createElement("p");
     meta.className = "material-meta";
-    const dateText = item.createdAt ? new Date(item.createdAt).toLocaleDateString("vi-VN") : "Vừa đăng";
+    const dateText = item.createdAt ? new Date(item.createdAt).toLocaleDateString(uiLocale()) : "Vừa đăng";
     meta.textContent = `${item.authorName || "Thành viên"} · Lớp ${item.grade || "Chưa rõ"} · ${dateText} · ${formatMaterialSize(item.fileSize || 0)}`;
     const actions = document.createElement("div");
     actions.className = "material-actions";
@@ -2529,12 +2526,11 @@ async function loadMaterials() {
   materialStatus("Đang tải thư viện...");
   try {
     const snapshot = await getDocs(query(collection(firestore, "studyMaterials"), where("visibility", "==", "public"), orderBy("createdAt", "desc"), limit(100)));
-    materialCache = await Promise.all(snapshot.docs.map(async item => {
+    materialCache = snapshot.docs.map(item => {
       const data = item.data();
-      let downloadUrl = "";
-      try { downloadUrl = await getDownloadURL(storageRef(storage, data.storagePath)); } catch (error) { console.warn("Material file unavailable:", item.id, error); }
-      return { id: item.id, ...data, downloadUrl };
-    }));
+      const safeUrl = typeof data.fileUrl === "string" && /^https:\/\/res\.cloudinary\.com\//.test(data.fileUrl) ? data.fileUrl : "";
+      return { id: item.id, ...data, downloadUrl: safeUrl };
+    });
     renderMaterials();
     materialStatus(`Đã tải ${materialCache.length} tài liệu.`);
   } catch (error) {
@@ -2547,7 +2543,7 @@ async function loadMaterials() {
 
 async function submitMaterial(event) {
   event.preventDefault();
-  if (!latestUser) return materialStatus("Mày cần đăng nhập để đăng tài liệu.", true);
+  if (!latestUser) return materialStatus("Bạn cần đăng nhập để đăng tài liệu.", true);
   const form = event.currentTarget;
   const title = form.elements.materialTitle.value.trim();
   const description = form.elements.materialDescription.value.trim();
@@ -2556,25 +2552,25 @@ async function submitMaterial(event) {
   const file = form.elements.materialFile.files?.[0];
   if (!title || !subject || !grade || !file) return materialStatus("Hãy nhập đủ thông tin và chọn file PDF.", true);
   if (file.type !== "application/pdf" || !file.name.toLowerCase().endsWith(".pdf")) return materialStatus("Hiện tại chỉ hỗ trợ file PDF.", true);
-  if (file.size <= 0 || file.size > MATERIAL_MAX_BYTES) return materialStatus("File phải lớn hơn 0 và không vượt quá 15 MB.", true);
+  if (file.size <= 0 || file.size > STUDY_PDF_MAX_BYTES) return materialStatus("File phải lớn hơn 0 và không vượt quá 10 MB.", true);
   const submit = form.querySelector("button[type=submit]");
   submit.disabled = true;
-  materialStatus("Đang tải file lên Firebase Storage...");
-  let uploadedRef = null;
+  materialStatus("Đang tải file lên Cloudinary...");
   try {
     const materialDoc = doc(collection(firestore, "studyMaterials"));
     const baseName = file.name.replace(/\.pdf$/i, "").replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-95) || "tai-lieu";
     const safeName = `${baseName}.pdf`;
-    const storagePath = `studyMaterials/${latestUser.uid}/${materialDoc.id}/${safeName}`;
-    uploadedRef = storageRef(storage, storagePath);
-    await uploadBytes(uploadedRef, file, { contentType: "application/pdf", customMetadata: { ownerUid: latestUser.uid } });
+    const uploaded = await uploadStudyPdf(file, {
+      uid: latestUser.uid,
+      onProgress: percent => materialStatus(`Đang tải file lên Cloudinary: ${percent}%`)
+    });
     const profile = await getDoc(doc(firestore, "users", latestUser.uid));
     const profileData = profile.exists() ? profile.data() : {};
     const authorName = profileData.name || latestUser.displayName || latestUser.email?.split("@")[0] || "Thành viên";
     await setDoc(materialDoc, {
       title, description, subject, grade,
       fileName: safeName, fileSize: file.size, fileType: "application/pdf",
-      storagePath,
+      fileUrl: uploaded.url, filePublicId: uploaded.publicId,
       authorUid: latestUser.uid, authorName,
       createdAt: Date.now(), visibility: "public"
     });
@@ -2583,19 +2579,21 @@ async function submitMaterial(event) {
     await loadMaterials();
   } catch (error) {
     console.error("Publish study material failed:", error);
-    if (uploadedRef) await deleteObject(uploadedRef).catch(() => {});
-    materialStatus(error.code === "storage/unauthorized" || error.code === "permission-denied" ? "Firebase từ chối tải lên/ghi dữ liệu. Kiểm tra Storage Rules và Firestore Rules." : "Đăng tài liệu thất bại. Kiểm tra Firebase Storage đã được bật và thử lại.", true);
+    materialStatus(error.code === "permission-denied"
+      ? "Firebase từ chối ghi dữ liệu. Kiểm tra Firestore Rules."
+      : error.code === "cloudinary/upload-failed"
+        ? error.message
+        : "Đăng tài liệu thất bại. Kiểm tra kết nối và cấu hình Cloudinary rồi thử lại.", true);
   } finally {
     submit.disabled = false;
   }
 }
 
 async function deleteMaterial(item) {
-  if (!latestUser || item.authorUid !== latestUser.uid) return materialStatus("Mày không có quyền xóa tài liệu này.", true);
+  if (!latestUser || item.authorUid !== latestUser.uid) return materialStatus("Bạn không có quyền xóa tài liệu này.", true);
   if (!window.confirm(`Xóa tài liệu “${item.title}”?`)) return;
   try {
     await deleteDoc(doc(firestore, "studyMaterials", item.id));
-    if (item.storagePath) await deleteObject(storageRef(storage, item.storagePath)).catch(error => console.warn("Storage cleanup failed:", error));
     materialCache = materialCache.filter(material => material.id !== item.id);
     renderMaterials();
     materialStatus("Đã xóa tài liệu.");

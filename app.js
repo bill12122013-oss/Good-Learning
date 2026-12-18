@@ -1722,6 +1722,10 @@ const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-V
       classrooms: "#classroomsPage",
       leaderboard: "#leaderboardPage",
       analytics: "#analyticsPage",
+      notebook: "#notebookPage",
+      exams: "#examsPage",
+      pets: "#petsPage",
+      report: "#reportPage",
       profile: "#profilePage",
       admin: "#adminPage"
     };
@@ -1737,6 +1741,10 @@ const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-V
       classrooms: "Lớp học",
       leaderboard: "Bảng xếp hạng",
       analytics: "Thống kê",
+      notebook: "Sổ tay học tập",
+      exams: "Đề kiểm tra",
+      pets: "Thú cưng học tập",
+      report: "Báo cáo tuần",
       profile: "Hồ sơ cá nhân",
       admin: "Quản trị"
     };
@@ -2338,6 +2346,16 @@ const uiLocale = () => (document.documentElement.lang === "en" ? "en-GB" : "vi-V
     getGamificationSummary,
     getPublicBadgeInfo,
     grantBonusXp,
+    navigate,
+    showToast,
+    getHubContext: () => currentUser ? {
+      name: currentUser.name,
+      tasks: currentUser.tasks.map(task => ({ id: task.id, title: task.title, subject: task.subject, done: task.done, doneAt: task.doneAt, dueDate: task.dueDate })),
+      focusSessions: currentUser.focusSessions.map(session => ({ minutes: session.minutes, completedAt: session.completedAt })),
+      studyDays: Array.from(getStudyDays()),
+      totalXp: getGamificationSummary().totalXp,
+      subjects: subjectNames.slice()
+    } : null,
     getCloudData: () => cloudDataFor(currentUser),
     mergeCloudData,
     toCloudData: cloudDataFor,

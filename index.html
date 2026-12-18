@@ -23,6 +23,7 @@
   <script src="app.js" defer></script>
   <script src="i18n.js" defer></script>
   <script type="module" src="auth.js"></script>
+  <script type="module" src="studyhub.js"></script>
 </head>
 <body>
   <main class="auth-view" id="authView" aria-label="Đăng nhập">
@@ -57,6 +58,10 @@
         <button type="button" class="nav-item" data-view="classrooms" aria-label="Lớp học" title="Lớp học"><span class="nav-icon">♧</span> Lớp học</button>
         <button type="button" class="nav-item" data-view="leaderboard"><span class="nav-icon">🏆</span> Thi đua</button>
         <button type="button" class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
+        <button type="button" class="nav-item" data-view="notebook"><span class="nav-icon">📓</span> Sổ tay</button>
+        <button type="button" class="nav-item" data-view="exams"><span class="nav-icon">📝</span> Đề kiểm tra</button>
+        <button type="button" class="nav-item" data-view="pets"><span class="nav-icon">🐾</span> Thú cưng</button>
+        <button type="button" class="nav-item" data-view="report"><span class="nav-icon">📊</span> Báo cáo tuần <span class="nav-count nav-dot" id="reportNavDot" hidden>Mới</span></button>
         <button type="button" class="nav-item" data-view="profile"><span class="nav-icon">◉</span> Hồ sơ cá nhân</button>
         <button type="button" class="nav-item" data-view="admin" id="adminNavButton" hidden><span class="nav-icon">🛡️</span> Quản trị</button>
       </nav>
@@ -392,9 +397,9 @@
               <div><label class="field-label" for="materialSubject">Môn học <span>*</span></label><select class="text-input" id="materialSubject" name="materialSubject" required><option value="">Chọn môn học</option><option>Toán</option><option>Ngữ văn</option><option>Tiếng Anh</option><option>Vật lý</option><option>Hóa học</option><option>Sinh học</option><option>Lịch sử</option><option>Địa lý</option><option>Tin học</option><option>Khác</option></select></div>
               <div><label class="field-label" for="materialGrade">Khối lớp <span>*</span></label><select class="text-input" id="materialGrade" name="materialGrade" required><option value="">Chọn khối lớp</option><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option><option value="10">Lớp 10</option><option value="11">Lớp 11</option><option value="12">Lớp 12</option><option value="Khác">Khác</option></select></div>
             </div>
-            <label class="field-label" for="materialFile">File tài liệu (PDF, tối đa 15 MB) <span>*</span></label>
+            <label class="field-label" for="materialFile">File tài liệu (PDF, tối đa 10 MB) <span>*</span></label>
             <input class="text-input material-file-input" id="materialFile" name="materialFile" type="file" accept="application/pdf,.pdf" required>
-            <p class="material-hint">Chỉ tải lên tài liệu do mày tạo hoặc có quyền chia sẻ. Không đăng thông tin cá nhân hay tài liệu vi phạm bản quyền.</p>
+            <p class="material-hint">Chỉ tải lên tài liệu do bạn tạo hoặc có quyền chia sẻ. Không đăng thông tin cá nhân hay tài liệu vi phạm bản quyền.</p>
             <button class="button" type="submit">Đăng công khai</button>
           </form>
           <p class="material-status" id="materialStatus" role="status">Sẵn sàng đăng tài liệu.</p>
@@ -437,6 +442,35 @@
             <p class="admin-note">Gói do trình duyệt của từng tài khoản báo lên khi đăng nhập hoặc đổi gói. Thanh toán trực tuyến chưa tích hợp, nên mục này chưa phải bằng chứng giao dịch.</p>
           </div>
         </section>
+      </section>
+
+      <section class="page-content secondary-page" id="notebookPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">GHI CHÚ THEO MÔN</span><h1>Sổ tay học tập <span>📓</span></h1><p class="welcome-subtitle">Ghi chú, công thức và hình ảnh cho từng môn, gắn với bài tập của bạn.</p></div><button class="button button-primary" id="newNoteButton" type="button">＋ Ghi chú mới</button></div>
+        <div class="notebook-layout">
+          <aside class="panel notebook-sidebar">
+            <input class="text-input" id="noteSearch" type="search" placeholder="Tìm trong ghi chú..." aria-label="Tìm trong ghi chú" autocomplete="off">
+            <select class="text-input" id="noteSubjectFilter" aria-label="Lọc theo môn"></select>
+            <div class="note-filter-chip" id="noteTaskFilter" hidden></div>
+            <div class="note-list" id="noteList"></div>
+            <div class="dashboard-empty compact-empty" id="emptyNotes"><span>📓</span><strong>Chưa có ghi chú</strong><small>Tạo ghi chú đầu tiên cho môn học của bạn.</small></div>
+          </aside>
+          <section class="panel notebook-main" id="noteMain"></section>
+        </div>
+      </section>
+
+      <section class="page-content secondary-page" id="examsPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">LUYỆN TẬP VÀ TỰ KIỂM TRA</span><h1>Đề kiểm tra <span>📝</span></h1><p class="welcome-subtitle">Tự tạo đề trắc nghiệm và tự luận, làm bài có đồng hồ đếm ngược và xem thống kê điểm.</p></div><button class="button button-primary" id="newExamButton" type="button">＋ Tạo đề mới</button></div>
+        <div id="examContent"></div>
+      </section>
+
+      <section class="page-content secondary-page" id="petsPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">HỌC MỖI NGÀY, THÚ CƯNG LỚN LÊN</span><h1>Thú cưng học tập <span>🐾</span></h1><p class="welcome-subtitle">Dùng XP để mở khóa thú cưng, trang trí phòng riêng và chăm bằng cách học mỗi ngày.</p></div><span class="chart-period" id="petXpBadge">0 XP khả dụng</span></div>
+        <div id="petContent"></div>
+      </section>
+
+      <section class="page-content secondary-page" id="reportPage" hidden>
+        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">MỖI CHỦ NHẬT</span><h1>Báo cáo học tập tuần <span>📊</span></h1><p class="welcome-subtitle">Nhìn lại một tuần học và nhận gợi ý cải thiện cho tuần sau.</p></div></div>
+        <div id="reportContent"></div>
       </section>
 
       <section class="page-content secondary-page" id="analyticsPage" hidden>
