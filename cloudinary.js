@@ -63,7 +63,7 @@ export function uploadPostMedia(file, { classId, postId, authorUid, onProgress }
   });
 }
 
-// Dùng chung cho ghi chú và thư viện tài liệu (unsigned preset, không cần Firebase Storage).
+// Dùng chung cho ghi chú (unsigned preset, không cần Firebase Storage).
 function uploadToCloudinary(file, { folder, onProgress, accept }) {
   const formData = new FormData();
   formData.append("file", file);
@@ -95,20 +95,4 @@ export function uploadNoteImage(file, { uid, onProgress }) {
     return Promise.reject(createUploadError("Dung lượng ảnh không được vượt quá 10 MB."));
   }
   return uploadToCloudinary(file, { folder: `notes/${uid}`, onProgress, accept: data => data.resource_type === "image" });
-}
-
-export const STUDY_PDF_MAX_BYTES = 10 * 1024 * 1024;
-
-export function uploadStudyPdf(file, { uid, onProgress }) {
-  if (file.type !== "application/pdf" || !file.name.toLowerCase().endsWith(".pdf")) {
-    return Promise.reject(createUploadError("Hiện tại chỉ hỗ trợ file PDF."));
-  }
-  if (file.size <= 0 || file.size > STUDY_PDF_MAX_BYTES) {
-    return Promise.reject(createUploadError("File phải lớn hơn 0 và không vượt quá 10 MB."));
-  }
-  return uploadToCloudinary(file, {
-    folder: `studyMaterials/${uid}`,
-    onProgress,
-    accept: data => data.resource_type === "image" && data.format === "pdf" && /\.pdf$/i.test(data.secure_url)
-  });
 }

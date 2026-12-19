@@ -54,7 +54,6 @@
         <button type="button" class="nav-item" data-view="subjects"><span class="nav-icon">▥</span> Môn học</button>
         <button type="button" class="nav-item" data-view="assignments"><span class="nav-icon">▤</span> Bài tập <span class="nav-count" id="navTaskCount">0</span></button>
         <button type="button" class="nav-item" data-view="calendar"><span class="nav-icon">▦</span> Lịch học</button>
-        <button type="button" class="nav-item" data-view="materials"><span class="nav-icon">▧</span> Thư viện tài liệu</button>
         <button type="button" class="nav-item" data-view="classrooms" aria-label="Lớp học" title="Lớp học"><span class="nav-icon">♧</span> Lớp học</button>
         <button type="button" class="nav-item" data-view="leaderboard"><span class="nav-icon">🏆</span> Thi đua</button>
         <button type="button" class="nav-item" data-view="analytics"><span class="nav-icon">⌁</span> Thống kê</button>
@@ -381,34 +380,6 @@
               <small id="referralRedeemHint">Mỗi tài khoản chỉ nhập một mã.</small>
             </form>
           </div>
-        </section>
-      </section>
-
-      <section class="page-content secondary-page" id="materialsPage" hidden>
-        <div class="welcome-row secondary-welcome"><div><span class="eyebrow">CHIA SẺ KIẾN THỨC</span><h1>Thư viện tài liệu <span>📚</span></h1><p class="welcome-subtitle">Tìm, xem và chia sẻ tài liệu học tập với cộng đồng Good Learning.</p></div><button type="button" class="button button-soft" id="materialRefreshButton">Làm mới</button></div>
-        <section class="panel material-upload-panel">
-          <div class="panel-heading"><div><h2>Đăng tài liệu mới</h2><p>Tài liệu sẽ được công khai ngay sau khi tải lên thành công.</p></div></div>
-          <form id="materialForm" class="material-form">
-            <label class="field-label" for="materialTitle">Tên tài liệu <span>*</span></label>
-            <input class="text-input" id="materialTitle" name="materialTitle" maxlength="100" required placeholder="Ví dụ: Đề cương ôn tập Toán học kỳ I">
-            <label class="field-label" for="materialDescription">Mô tả <span class="optional">(không bắt buộc)</span></label>
-            <textarea class="text-input" id="materialDescription" name="materialDescription" maxlength="500" rows="3" placeholder="Nội dung chính của tài liệu..."></textarea>
-            <div class="material-form-grid">
-              <div><label class="field-label" for="materialSubject">Môn học <span>*</span></label><select class="text-input" id="materialSubject" name="materialSubject" required><option value="">Chọn môn học</option><option>Toán</option><option>Ngữ văn</option><option>Tiếng Anh</option><option>Vật lý</option><option>Hóa học</option><option>Sinh học</option><option>Lịch sử</option><option>Địa lý</option><option>Tin học</option><option>Khác</option></select></div>
-              <div><label class="field-label" for="materialGrade">Khối lớp <span>*</span></label><select class="text-input" id="materialGrade" name="materialGrade" required><option value="">Chọn khối lớp</option><option value="6">Lớp 6</option><option value="7">Lớp 7</option><option value="8">Lớp 8</option><option value="9">Lớp 9</option><option value="10">Lớp 10</option><option value="11">Lớp 11</option><option value="12">Lớp 12</option><option value="Khác">Khác</option></select></div>
-            </div>
-            <label class="field-label" for="materialFile">File tài liệu (PDF, tối đa 10 MB) <span>*</span></label>
-            <input class="text-input material-file-input" id="materialFile" name="materialFile" type="file" accept="application/pdf,.pdf" required>
-            <p class="material-hint">Chỉ tải lên tài liệu do bạn tạo hoặc có quyền chia sẻ. Không đăng thông tin cá nhân hay tài liệu vi phạm bản quyền.</p>
-            <button class="button" type="submit">Đăng công khai</button>
-          </form>
-          <p class="material-status" id="materialStatus" role="status">Sẵn sàng đăng tài liệu.</p>
-        </section>
-        <section class="material-library-section">
-          <div class="panel-heading material-library-heading"><div><h2>Tài liệu cộng đồng</h2><p>Các tài liệu mới nhất được chia sẻ bởi thành viên.</p></div></div>
-          <div class="material-filters"><input class="text-input" id="materialSearch" type="search" placeholder="Tìm theo tên, mô tả hoặc người đăng..." aria-label="Tìm tài liệu"><select class="text-input" id="materialSubjectFilter" aria-label="Lọc theo môn học"><option value="all">Tất cả môn học</option><option>Toán</option><option>Ngữ văn</option><option>Tiếng Anh</option><option>Vật lý</option><option>Hóa học</option><option>Sinh học</option><option>Lịch sử</option><option>Địa lý</option><option>Tin học</option><option>Khác</option></select></div>
-          <p class="material-empty" id="materialEmpty">Đang tải thư viện...</p>
-          <div class="material-list" id="materialList"></div>
         </section>
       </section>
 

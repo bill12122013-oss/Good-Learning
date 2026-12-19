@@ -698,33 +698,7 @@
   });
   const POS = { "Trắc nghiệm": "Multiple choice", "Tự luận": "Essay" };
   Object.assign(EN, {
-    "Thư viện tài liệu": "Document library", "CHIA SẺ KIẾN THỨC": "SHARE KNOWLEDGE",
-    "Tìm, xem và chia sẻ tài liệu học tập với cộng đồng Good Learning.": "Find, view and share study materials with the Good Learning community.",
-    "Làm mới": "Refresh", "Đăng tài liệu mới": "Upload a document", "Tài liệu sẽ được công khai ngay sau khi tải lên thành công.": "The document becomes public as soon as the upload succeeds.",
-    "Tên tài liệu": "Document title", "Mô tả": "Description", "Chọn môn học": "Choose a subject", "Khối lớp": "Grade", "Chọn khối lớp": "Choose a grade",
-    "Lớp 6": "Grade 6", "Lớp 7": "Grade 7", "Lớp 8": "Grade 8", "Lớp 9": "Grade 9", "Lớp 10": "Grade 10", "Lớp 11": "Grade 11", "Lớp 12": "Grade 12",
-    "File tài liệu (PDF, tối đa 10 MB)": "Document file (PDF, up to 10 MB)",
-    "Chỉ tải lên tài liệu do bạn tạo hoặc có quyền chia sẻ. Không đăng thông tin cá nhân hay tài liệu vi phạm bản quyền.": "Only upload documents you created or have the right to share. Don't post personal information or copyrighted material.",
-    "Đăng công khai": "Publish publicly", "Sẵn sàng đăng tài liệu.": "Ready to upload.",
-    "Ví dụ: Đề cương ôn tập Toán học kỳ I": "e.g. Maths semester 1 revision outline", "Nội dung chính của tài liệu...": "Main content of the document...",
-    "Chưa có mô tả.": "No description.", "Vừa đăng": "Just posted", "Xem tài liệu": "View document", "Tải xuống": "Download",
-    "File hiện không khả dụng.": "The file isn't available right now.", "Không tìm thấy tài liệu phù hợp.": "No matching documents found.",
-    "Chưa có tài liệu nào. Hãy đăng tài liệu đầu tiên nhé!": "No documents yet. Be the first to upload one!", "Đang tải thư viện...": "Loading library...",
-    "Firestore từ chối truy cập. Hãy triển khai Firestore Rules mới.": "Firestore denied access. Deploy the latest Firestore Rules.",
-    "Không tải được thư viện. Kiểm tra kết nối hoặc cấu hình Firebase.": "Couldn't load the library. Check your connection or Firebase configuration.",
-    "Bạn cần đăng nhập để đăng tài liệu.": "You need to sign in to upload documents.", "Hãy nhập đủ thông tin và chọn file PDF.": "Fill in all fields and choose a PDF file.",
-    "Hiện tại chỉ hỗ trợ file PDF.": "Only PDF files are supported for now.", "File phải lớn hơn 0 và không vượt quá 10 MB.": "The file must be larger than 0 and no more than 10 MB.",
-    "Đang tải file lên Cloudinary...": "Uploading the file to Cloudinary...",
-    "Đăng tài liệu thành công! Tài liệu đã công khai trong thư viện.": "Document uploaded! It's now public in the library.",
-    "Firebase từ chối ghi dữ liệu. Kiểm tra Firestore Rules.": "Firebase rejected the write. Check your Firestore Rules.",
-    "Đăng tài liệu thất bại. Kiểm tra kết nối và cấu hình Cloudinary rồi thử lại.": "Upload failed. Check your connection and Cloudinary setup, then try again.",
-    "Bạn không có quyền xóa tài liệu này.": "You don't have permission to delete this document.", "Đã xóa tài liệu.": "Document deleted.",
-    "Không thể xóa tài liệu. Kiểm tra quyền truy cập.": "Couldn't delete the document. Check your permissions."
-  });
-  Object.assign(EN, {
-    "Bước 1/2: đang tải file lên Cloudinary...": "Step 1/2: uploading the file to Cloudinary...",
-    "Bước 2/2: đang lưu thông tin tài liệu...": "Step 2/2: saving the document info...",
-    "Cloudinary đã nhận file nhưng Firestore từ chối lưu thông tin (permission-denied). Hãy publish firestore.rules mới bằng: firebase deploy --only firestore:rules": "Cloudinary received the file but Firestore refused to save its info (permission-denied). Publish the new firestore.rules with: firebase deploy --only firestore:rules"
+    "Làm mới": "Refresh"
   });
   const ACTIONS = {
     "cập nhật lời mời kết bạn": "update the friend invite", "gửi lời mời kết bạn": "send the friend invite",
@@ -744,14 +718,11 @@
   const PATTERNS = [
     [/^(.+) · Lớp (.+) · (.+) · (.+)$/, m => `${m[1]} · Grade ${tr(m[2]) === m[2] ? m[2] : m[2]} · ${m[3]} · ${m[4]}`],
     [/^Lớp (\d+)$/, m => `Grade ${m[1]}`],
-    [/^Đã tải (\d+) tài liệu\.$/, m => `Loaded ${m[1]} document${m[1] === "1" ? "" : "s"}.`],
-    [/^Xóa tài liệu “(.+)”\?$/, m => `Delete the document “${m[1]}”?`],
     [/^Bài tập: (.+)$/, m => `Assignment: ${m[1]}`],
     [/^Cập nhật (.+)$/, m => `Updated ${m[1]}`],
     [/^Xóa ghi chú “(.+)”\?$/, m => `Delete the note “${m[1]}”?`],
     [/^Bước 1\/2: đang tải file lên Cloudinary: (\d+)%$/, m => `Step 1/2: uploading the file to Cloudinary: ${m[1]}%`],
     [/^Không tải được PDF lên Cloudinary: (.+)$/, m => `Couldn't upload the PDF to Cloudinary: ${m[1]}`],
-    [/^Không lưu được thông tin tài liệu: (.+)$/, m => `Couldn't save the document info: ${m[1]}`],
     [/^Dựa trên (\d+) lần làm bài đã lưu\.$/, m => `Based on ${m[1]} saved attempt${m[1] === "1" ? "" : "s"}.`],
     [/^(\d+) câu \((\d+) trắc nghiệm · (\d+) tự luận\)$/, m => `${m[1]} questions (${m[2]} multiple choice · ${m[3]} essay)`],
     [/^(\d+) lần làm · Cao nhất (.+)$/, m => `${m[1]} attempt${m[1] === "1" ? "" : "s"} · Best ${m[2]}`],

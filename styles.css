@@ -862,30 +862,6 @@ small {
 .class-stat-missing { display: grid; gap: 6px; margin-top: 14px; color: #5b5d70; font-size: 11px; }
 .class-stat-missing p { margin: 0; }
 @media (max-width: 560px) { .class-stat-row { grid-template-columns: 1fr; gap: 4px; } }
-/* ---------- Thư viện tài liệu ---------- */
-.material-upload-panel { padding: 20px; }
-.material-form { display: grid; max-width: 760px; }
-.material-form .field-label { margin-top: 14px; }
-.material-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.material-file-input { padding: 8px; }
-.material-hint, .material-status { margin: 10px 0 0; color: #8c8e9e; font-size: 10px; line-height: 1.6; }
-.material-status[data-error="true"] { color: #b8525e; }
-.material-form > .button { justify-self: start; margin-top: 15px; }
-.material-library-section { margin-top: 26px; }
-.material-library-heading { margin-bottom: 13px; }
-.material-filters { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 10px; margin-bottom: 14px; }
-.material-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.material-card { min-width: 0; padding: 17px; }
-.material-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.material-card-heading h3 { margin: 0; color: #414356; font: 700 13px Manrope, sans-serif; overflow-wrap: anywhere; }
-.material-subject { flex: 0 0 auto; padding: 5px 8px; border-radius: 7px; color: #6f5dd0; background: #f1efff; font-size: 9px; font-weight: 800; }
-.material-description { margin: 10px 0; color: #77798a; font-size: 10px; line-height: 1.6; overflow-wrap: anywhere; }
-.material-meta { margin: 0; color: #a0a1ae; font-size: 9px; }
-.material-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
-.material-actions .button { min-height: 32px; padding: 0 10px; font-size: 9px; text-decoration: none; display: inline-flex; align-items: center; }
-.material-delete { color: #b8525e; background: #fff1f2; }
-.material-empty { padding: 24px 10px; color: #999baa; text-align: center; font-size: 11px; }
-@media (max-width: 700px) { .material-list { grid-template-columns: 1fr; } .material-form-grid, .material-filters { grid-template-columns: 1fr; } }
 
 /* ---- Study hub: notebook, exams, pets, weekly report ---- */
 .muted { color: var(--muted); }
